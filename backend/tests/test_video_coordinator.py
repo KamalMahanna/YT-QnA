@@ -76,6 +76,54 @@ class TestVideoTaskCoordinator(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], STATUS_FAILED)
         self.assertIn("error", result)
 
+    async def test_redis_lock_blocks_concurrent_worker(self):
+        mock_redis = MagicMock()
+        mock_redis.is_configured = True
+        mock_redis.acquire_lock = AsyncMock(return_value="")
+        mock_redis.release_lock = AsyncMock()
+        self.mock_store.video_exists.return_value = False
+
+        coord = VideoTaskCoordinator(
+            store=self.mock_store,
+            transcript_service=self.mock_transcript,
+            groq_api_key="test_groq_key",
+            redis_coordinator=mock_redis,
+        )
+        result = await coord.process_video("v_busy")
+        self.assertEqual(result["status"], STATUS_PROCESSING)
+        self.mock_transcript.with_youtube_api.assert_not_called()
+
+    async def test_process_video_persists_and_reads_full_timeline_from_supabase(self):
+        mock_supa = MagicMock()
+        mock_supa.is_configured = True
+        mock_supa.upsert_timeline = AsyncMock(return_value=True)
+        long_timeline = [
+            {"chunk_id": f"v_long#chunk_{i}", "start": float(i), "timestamp": "00:00", "text": f"Segment {i}"}
+            for i in range(180)
+        ]
+        mock_supa.get_timeline = AsyncMock(return_value=long_timeline)
+
+        self.mock_store.video_exists.return_value = False
+        self.mock_transcript.with_youtube_api.return_value = [
+            {"text": "Hello world", "start": 0.0},
+        ]
+
+        coord = VideoTaskCoordinator(
+            store=self.mock_store,
+            transcript_service=self.mock_transcript,
+            groq_api_key="test_groq_key",
+            supabase_store=mock_supa,
+        )
+
+        res = await coord.process_video("v123")
+        self.assertEqual(res["status"], STATUS_READY)
+        mock_supa.upsert_timeline.assert_awaited_once()
+
+        # Cold-start read for another video hits Supabase (>150 beats) without Pinecone fallback
+        timeline = await coord.get_video_timeline("v_long")
+        self.assertEqual(len(timeline), 180)
+        self.mock_store.get_video_timeline.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

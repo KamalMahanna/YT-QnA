@@ -19,8 +19,16 @@ services:
         value: yt-qna
       - key: GROQ_API_KEY
         sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: video-audio
+      - key: REDIS_URL
+        sync: false
 
-  # React / Apple HIG Static Frontend
+  # React Static Frontend
   - type: static
     name: yt-qna-frontend
     plan: free

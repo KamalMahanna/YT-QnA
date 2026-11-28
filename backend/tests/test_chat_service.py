@@ -75,6 +75,176 @@ class TestChatService(unittest.IsolatedAsyncioTestCase):
         summary = await service.generate_summary(["chunk1", "chunk2"])
         self.assertEqual(summary, "Video summary result.")
 
+    @patch("api.chat_service.genai.Client")
+    @patch("api.chat_service.GeminiLLM")
+    @patch("api.chat_service.Summarizer")
+    async def test_stream_rag_answer_semantic_cache_hit(
+        self, mock_sum_cls, mock_llm_cls, mock_genai_client_cls
+    ):
+        mock_client = MagicMock()
+        mock_genai_client_cls.return_value = mock_client
+
+        cached_sources = [{"source_idx": 1, "start": 42, "timestamp": "00:42", "url": "u", "snippet": "s"}]
+        self.mock_store.embed_query_vector.return_value = [0.1] * 768
+        self.mock_store.search_semantic_cache.return_value = {
+            "answer": "Cached conclusion [00:42].",
+            "sources": cached_sources,
+            "score": 0.97,
+        }
+
+        service = ChatService(gemini_api_key="fake_key", store=self.mock_store)
+        events = [e async for e in service.stream_rag_answer("Core conclusions?", "v123")]
+
+        parsed = [json.loads(e[6:]) for e in events]
+        self.assertEqual(parsed[0]["type"], "sources")
+        self.assertTrue(parsed[0]["cached"])
+        self.assertEqual(parsed[0]["sources"], cached_sources)
+        self.assertEqual(parsed[1], {"type": "token", "token": "Cached conclusion [00:42]."})
+        self.assertEqual(parsed[2], {"type": "done", "cached": True})
+        self.mock_store.retrieve_documents.assert_not_called()
+        mock_client.models.generate_content_stream.assert_not_called()
+
+    @patch("api.chat_service.genai.Client")
+    @patch("api.chat_service.GeminiLLM")
+    @patch("api.chat_service.Summarizer")
+    async def test_stream_rag_answer_semantic_cache_miss_stores_result(
+        self, mock_sum_cls, mock_llm_cls, mock_genai_client_cls
+    ):
+        mock_client = MagicMock()
+        mock_genai_client_cls.return_value = mock_client
+        mock_client.models.generate_content_stream.return_value = [
+            MagicMock(text="Answer "),
+            MagicMock(text="[00:10]."),
+        ]
+
+        query_vec = [0.2] * 768
+        self.mock_store.embed_query_vector.return_value = query_vec
+        self.mock_store.search_semantic_cache.return_value = None
+        self.mock_store.retrieve_documents.return_value = [{"start": 10, "text": "Snippet"}]
+
+        service = ChatService(gemini_api_key="fake_key", store=self.mock_store)
+        events = [e async for e in service.stream_rag_answer("What is X?", "v123")]
+
+        self.mock_store.retrieve_documents.assert_called_once_with("What is X?", "v123", 5, query_vec)
+        self.mock_store.store_semantic_cache.assert_called_once()
+        store_args = self.mock_store.store_semantic_cache.call_args.args
+        self.assertEqual(store_args[0], "What is X?")
+        self.assertEqual(store_args[1], query_vec)
+        self.assertEqual(store_args[2], "v123")
+        self.assertEqual(store_args[3], "Answer [00:10].")
+        self.assertEqual(json.loads(events[-1][6:])["type"], "done")
+
+    @patch("api.chat_service.genai.Client")
+    @patch("api.chat_service.GeminiLLM")
+    @patch("api.chat_service.Summarizer")
+    async def test_stream_rag_answer_skips_semantic_cache_with_history(
+        self, mock_sum_cls, mock_llm_cls, mock_genai_client_cls
+    ):
+        mock_client = MagicMock()
+        mock_genai_client_cls.return_value = mock_client
+        mock_client.models.generate_content_stream.return_value = [MagicMock(text="Follow-up.")]
+        self.mock_store.retrieve_documents.return_value = [{"start": 5, "text": "Context"}]
+
+        service = ChatService(gemini_api_key="fake_key", store=self.mock_store)
+        history = [{"role": "user", "text": "Hi"}, {"role": "model", "text": "Hello"}]
+        _ = [e async for e in service.stream_rag_answer("Explain more", "v123", history=history)]
+
+        self.mock_store.embed_query_vector.assert_not_called()
+        self.mock_store.search_semantic_cache.assert_not_called()
+        self.mock_store.store_semantic_cache.assert_not_called()
+        self.mock_store.retrieve_documents.assert_called_once_with("Explain more", "v123", 5)
+
+    @patch("api.chat_service.genai.Client")
+    @patch("api.chat_service.GeminiLLM")
+    @patch("api.chat_service.Summarizer")
+    async def test_stream_rag_answer_rate_limit_retries_then_succeeds(
+        self, mock_sum_cls, mock_llm_cls, mock_genai_client_cls
+    ):
+        mock_client = MagicMock()
+        mock_genai_client_cls.return_value = mock_client
+        mock_client.models.generate_content_stream.side_effect = [
+            Exception("429 RESOURCE_EXHAUSTED: rate limit"),
+            [MagicMock(text="Recovered answer.")],
+        ]
+        self.mock_store.retrieve_documents.return_value = [{"start": 10, "text": "Snippet"}]
+
+        service = ChatService(
+            gemini_api_key="fake_key",
+            store=self.mock_store,
+            retry_delay_seconds=0.01,
+            max_retries=2,
+        )
+        events = [e async for e in service.stream_rag_answer("Test retry", "v123")]
+        data_events = [json.loads(e[6:]) for e in events if e.startswith("data: ")]
+
+        statuses = [ev for ev in data_events if ev["type"] == "status"]
+        tokens = [ev["token"] for ev in data_events if ev["type"] == "token"]
+        self.assertEqual(len(statuses), 1)
+        self.assertEqual(statuses[0]["status"], "retrying")
+        self.assertEqual("".join(tokens), "Recovered answer.")
+        self.assertEqual(mock_client.models.generate_content_stream.call_count, 2)
+
+    @patch("api.chat_service.genai.Client")
+    @patch("api.chat_service.GeminiLLM")
+    @patch("api.chat_service.Summarizer")
+    async def test_stream_rag_answer_invalid_key_and_context_limit_fail_fast(
+        self, mock_sum_cls, mock_llm_cls, mock_genai_client_cls
+    ):
+        mock_client = MagicMock()
+        mock_genai_client_cls.return_value = mock_client
+        self.mock_store.retrieve_documents.return_value = [{"start": 10, "text": "Snippet"}]
+
+        service = ChatService(
+            gemini_api_key="fake_key",
+            store=self.mock_store,
+            retry_delay_seconds=0.01,
+            max_retries=3,
+        )
+
+        # Invalid API key fails without retrying
+        mock_client.models.generate_content_stream.side_effect = Exception("401 API_KEY_INVALID")
+        events_key = [e async for e in service.stream_rag_answer("Hi", "v123", api_key="bad_user_key")]
+        err_key = json.loads(events_key[-1][6:])
+        self.assertEqual(err_key["type"], "error")
+        self.assertEqual(err_key["code"], "invalid_api_key")
+        self.assertEqual(mock_client.models.generate_content_stream.call_count, 1)
+
+        # Context limit fails without retrying
+        mock_client.models.generate_content_stream.reset_mock()
+        mock_client.models.generate_content_stream.side_effect = Exception(
+            "400 The input token count exceeds the maximum number of tokens allowed"
+        )
+        events_ctx = [e async for e in service.stream_rag_answer("Hi", "v123")]
+        err_ctx = json.loads(events_ctx[-1][6:])
+        self.assertEqual(err_ctx["type"], "error")
+        self.assertEqual(err_ctx["code"], "context_limit")
+        self.assertEqual(mock_client.models.generate_content_stream.call_count, 1)
+
+    @patch("api.chat_service.genai.Client")
+    @patch("api.chat_service.GeminiLLM")
+    @patch("api.chat_service.Summarizer")
+    async def test_byok_used_for_summary_and_tts(
+        self, mock_sum_cls, mock_llm_cls, mock_genai_client_cls
+    ):
+        server_sum = MagicMock()
+        user_sum = MagicMock()
+        user_sum.summarize_transcript.return_value = "User key summary"
+        mock_sum_cls.side_effect = [server_sum, user_sum]
+
+        server_llm = MagicMock()
+        user_llm = MagicMock()
+        user_llm.TTS.return_value = b"\x00\x01"
+        mock_llm_cls.side_effect = [server_llm, user_llm]
+
+        service = ChatService(gemini_api_key="server_key", store=self.mock_store)
+        summary = await service.generate_summary(["chunk"], api_key="user_key_123")
+        wav = await service.generate_tts("hello", api_key="user_key_123")
+
+        self.assertEqual(summary, "User key summary")
+        self.assertTrue(wav.startswith(b"RIFF"))
+        mock_sum_cls.assert_any_call("user_key_123")
+        mock_llm_cls.assert_any_call("user_key_123")
+
 
 if __name__ == "__main__":
     unittest.main()

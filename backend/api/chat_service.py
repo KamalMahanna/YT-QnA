@@ -14,26 +14,122 @@ from utils.Summarizer import Summarizer
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_RETRY_DELAY_SECONDS = 35.0
+DEFAULT_MAX_RETRIES = 3
+
+
+class GeminiServiceError(Exception):
+    """Typed error mapped to user-facing status codes and messages."""
+
+    def __init__(self, code: str, message: str, status_code: int = 502):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+def classify_gemini_error(err: Exception) -> tuple[str, str, int, bool]:
+    """Classify Gemini API exceptions into (code, message, http_status, is_retryable)."""
+    if isinstance(err, GeminiServiceError):
+        return err.code, err.message, err.status_code, False
+
+    raw = str(err)
+    lower = raw.lower()
+    http_code = getattr(err, "code", None) or getattr(err, "status_code", None)
+
+    if (
+        http_code in (401, 403)
+        or "api_key_invalid" in lower
+        or "api key not valid" in lower
+        or "invalid api key" in lower
+        or "permission_denied" in lower
+        or "unauthenticated" in lower
+    ):
+        return (
+            "invalid_api_key",
+            "Your Gemini API key is invalid or unauthorized. Please check your key and try again.",
+            401,
+            False,
+        )
+
+    if (
+        "token" in lower and ("exceed" in lower or "limit" in lower or "maximum" in lower)
+    ) or (
+        "context" in lower and ("length" in lower or "limit" in lower or "window" in lower)
+    ) or "request payload size exceeds" in lower:
+        return (
+            "context_limit",
+            "This request exceeds the Gemini context limit. Try a shorter question or clear chat history.",
+            400,
+            False,
+        )
+
+    if (
+        http_code in (429, 503)
+        or "resource_exhausted" in lower
+        or "rate limit" in lower
+        or "quota" in lower
+        or "too many requests" in lower
+        or "unavailable" in lower
+        or "overloaded" in lower
+    ):
+        return (
+            "rate_limit",
+            "Gemini API rate limit reached after retries. Wait a minute or add your own Gemini API key.",
+            429,
+            True,
+        )
+
+    return ("upstream_error", f"Gemini request failed: {raw}", 502, False)
+
 
 class ChatService:
-    """Manages conversational RAG generation with citations, streaming SSE, summarization, and TTS audio."""
+    """Manages conversational RAG generation with semantic caching, BYOK, retries, and TTS audio."""
 
     def __init__(
         self,
         gemini_api_key: str | None = None,
         store: PineconeStore | None = None,
+        retry_delay_seconds: float = DEFAULT_RETRY_DELAY_SECONDS,
+        max_retries: int = DEFAULT_MAX_RETRIES,
     ):
-        self.gemini_api_key = gemini_api_key or os.getenv("GEMINI_API_KEY")
-        if not self.gemini_api_key:
-            raise ValueError("GEMINI_API_KEY is required for ChatService.")
-
+        self.gemini_api_key = (
+            gemini_api_key if gemini_api_key is not None else os.getenv("GEMINI_API_KEY", "")
+        ).strip()
         self.store = store
-        self.gemini_client = genai.Client(
-            api_key=self.gemini_api_key,
+        self.retry_delay_seconds = retry_delay_seconds
+        self.max_retries = max_retries
+
+        if self.gemini_api_key:
+            self.gemini_client = genai.Client(
+                api_key=self.gemini_api_key,
+                http_options={"api_version": "v1beta"},
+            )
+            self.llm = GeminiLLM(self.gemini_api_key)
+            self.summarizer = Summarizer(self.gemini_api_key)
+        else:
+            self.gemini_client = None
+            self.llm = None
+            self.summarizer = None
+
+    def _resolve_key(self, api_key: str | None = None) -> str:
+        effective = (api_key or "").strip() or self.gemini_api_key
+        if not effective:
+            raise GeminiServiceError(
+                "invalid_api_key",
+                "No Gemini API key configured. Provide your own Gemini API key or set GEMINI_API_KEY.",
+                status_code=401,
+            )
+        return effective
+
+    def _client_for_key(self, api_key: str | None = None) -> genai.Client:
+        effective = self._resolve_key(api_key)
+        if effective == self.gemini_api_key and self.gemini_client is not None:
+            return self.gemini_client
+        return genai.Client(
+            api_key=effective,
             http_options={"api_version": "v1beta"},
         )
-        self.llm = GeminiLLM(self.gemini_api_key)
-        self.summarizer = Summarizer(self.gemini_api_key)
 
     def build_rag_context(
         self,
@@ -64,26 +160,98 @@ class ChatService:
         context_str = "\n\n".join(formatted_context_list)
         return context_str, sources
 
+    async def _run_with_retry(self, fn, *args, **kwargs):
+        """Run blocking Gemini work with retry backoff on transient rate-limit errors."""
+        for attempt in range(self.max_retries + 1):
+            try:
+                return await asyncio.to_thread(fn, *args, **kwargs)
+            except Exception as err:
+                code, message, http_status, retryable = classify_gemini_error(err)
+                if retryable and attempt < self.max_retries:
+                    logger.warning(
+                        "Retryable Gemini error (%s) on attempt %d/%d; sleeping %.1fs",
+                        code,
+                        attempt + 1,
+                        self.max_retries,
+                        self.retry_delay_seconds,
+                    )
+                    await asyncio.sleep(self.retry_delay_seconds)
+                    continue
+                raise GeminiServiceError(code, message, status_code=http_status) from err
+
     async def stream_rag_answer(
         self,
         query: str,
         video_id: str,
         history: list[dict[str, Any]] | None = None,
         n_results: int = 5,
+        api_key: str | None = None,
     ) -> AsyncGenerator[str, None]:
         """Stream conversational RAG response formatted as Server-Sent Events (SSE)."""
         if not self.store:
             raise RuntimeError("PineconeStore is not configured in ChatService.")
 
         history = history or []
+        custom_key = (api_key or "").strip() or None
 
-        # 1. Retrieve top matching chunks from Pinecone
-        chunks = await asyncio.to_thread(
-            self.store.retrieve_documents, query, video_id, n_results
-        )
+        try:
+            client = self._client_for_key(custom_key)
+        except GeminiServiceError as err:
+            yield f"data: {json.dumps({'type': 'error', 'code': err.code, 'error': err.message})}\n\n"
+            return
+
+        # 1. For standalone queries, check Pinecone semantic cache before calling Gemini
+        query_vector: list[float] | None = None
+        if not history:
+            embed_fn = getattr(self.store, "embed_query_vector", None)
+            if callable(embed_fn):
+                try:
+                    vec = (
+                        await asyncio.to_thread(embed_fn, query, custom_key)
+                        if custom_key
+                        else await asyncio.to_thread(embed_fn, query)
+                    )
+                    if isinstance(vec, list) and vec:
+                        query_vector = vec
+                except Exception as err:
+                    code, msg, _, _ = classify_gemini_error(err)
+                    if code == "invalid_api_key":
+                        yield f"data: {json.dumps({'type': 'error', 'code': code, 'error': msg})}\n\n"
+                        return
+                    logger.warning("Query embedding for semantic cache failed: %s", err)
+
+            if query_vector:
+                search_fn = getattr(self.store, "search_semantic_cache", None)
+                if callable(search_fn):
+                    cached = await asyncio.to_thread(search_fn, query_vector, video_id)
+                    if isinstance(cached, dict) and cached.get("answer"):
+                        yield f"data: {json.dumps({'type': 'sources', 'sources': cached.get('sources', []), 'cached': True})}\n\n"
+                        yield f"data: {json.dumps({'type': 'token', 'token': cached['answer']})}\n\n"
+                        yield f"data: {json.dumps({'type': 'done', 'cached': True})}\n\n"
+                        return
+
+        # 2. Retrieve top matching chunks from Pinecone (reusing query_vector when available)
+        try:
+            if query_vector is not None:
+                chunks = await asyncio.to_thread(
+                    self.store.retrieve_documents, query, video_id, n_results, query_vector
+                )
+            elif custom_key:
+                chunks = await asyncio.to_thread(
+                    self.store.retrieve_documents, query, video_id, n_results, None, custom_key
+                )
+            else:
+                chunks = await asyncio.to_thread(
+                    self.store.retrieve_documents, query, video_id, n_results
+                )
+        except Exception as err:
+            code, msg, _, _ = classify_gemini_error(err)
+            yield f"data: {json.dumps({'type': 'error', 'code': code, 'error': msg})}\n\n"
+            return
+
         context_str, sources = self.build_rag_context(chunks, video_id)
 
-        # 2. Emit sources first so the frontend can immediately render citations
+        # 3. Emit sources first so the frontend can immediately render citations
         yield f"data: {json.dumps({'type': 'sources', 'sources': sources})}\n\n"
 
         system_instruction = f"""Instructions:
@@ -97,7 +265,7 @@ Context:
 {context_str}
 """
 
-        # 3. Build contents list with previous conversation history
+        # 4. Build contents list with previous conversation history
         contents: list[types.Content] = []
         for msg in history:
             role = "user" if msg.get("role") in ["user", "human"] else "model"
@@ -110,36 +278,92 @@ Context:
 
         contents.append(types.Content(role="user", parts=[types.Part.from_text(text=query)]))
 
-        # 4. Stream response from Gemini
-        try:
-            stream = await asyncio.to_thread(
-                self.gemini_client.models.generate_content_stream,
-                model="gemini-2.5-flash",
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                ),
-            )
+        # 5. Stream response from Gemini with 30-40s retry on rate limit (fail fast on invalid key / context limit)
+        for attempt in range(self.max_retries + 1):
+            emitted_any_token = False
+            accumulated_tokens: list[str] = []
+            try:
+                stream = await asyncio.to_thread(
+                    client.models.generate_content_stream,
+                    model="gemini-2.5-flash",
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                    ),
+                )
 
-            for response_chunk in stream:
-                token = response_chunk.text or ""
-                if token:
-                    yield f"data: {json.dumps({'type': 'token', 'token': token})}\n\n"
+                for response_chunk in stream:
+                    token = response_chunk.text or ""
+                    if token:
+                        emitted_any_token = True
+                        accumulated_tokens.append(token)
+                        yield f"data: {json.dumps({'type': 'token', 'token': token})}\n\n"
 
-            yield f"data: {json.dumps({'type': 'done'})}\n\n"
+                full_answer = "".join(accumulated_tokens)
+                if not history and query_vector and full_answer.strip():
+                    store_fn = getattr(self.store, "store_semantic_cache", None)
+                    if callable(store_fn):
+                        try:
+                            await asyncio.to_thread(
+                                store_fn, query, query_vector, video_id, full_answer, sources
+                            )
+                        except Exception as err:
+                            logger.warning("Failed persisting semantic Q&A cache: %s", err)
 
-        except Exception as err:
-            logger.exception("Error during Gemini stream: %s", err)
-            yield f"data: {json.dumps({'type': 'error', 'error': str(err)})}\n\n"
+                yield f"data: {json.dumps({'type': 'done'})}\n\n"
+                return
 
-    async def generate_summary(self, transcript_chunks: list[str]) -> str:
-        """Generate hierarchical summary of transcript chunks."""
+            except Exception as err:
+                code, message, _, retryable = classify_gemini_error(err)
+                if retryable and not emitted_any_token and attempt < self.max_retries:
+                    wait_sec = self.retry_delay_seconds
+                    status_msg = (
+                        f"Gemini rate limit reached — retrying in {int(round(wait_sec))}s "
+                        f"(attempt {attempt + 1}/{self.max_retries})..."
+                    )
+                    yield f"data: {json.dumps({'type': 'status', 'status': 'retrying', 'attempt': attempt + 1, 'max_retries': self.max_retries, 'wait_seconds': wait_sec, 'message': status_msg})}\n\n"
+
+                    remaining = wait_sec
+                    while remaining > 0:
+                        step = min(10.0, remaining)
+                        await asyncio.sleep(step)
+                        remaining -= step
+                        if remaining > 0:
+                            yield ": keepalive\n\n"
+                    continue
+
+                logger.exception("Error during Gemini stream (%s): %s", code, err)
+                yield f"data: {json.dumps({'type': 'error', 'code': code, 'error': message})}\n\n"
+                return
+
+    async def generate_summary(
+        self,
+        transcript_chunks: list[str],
+        api_key: str | None = None,
+    ) -> str:
+        """Generate hierarchical summary of transcript chunks with BYOK & retry support."""
         if not transcript_chunks:
             return "No transcript content available for summarization."
-        return await asyncio.to_thread(self.summarizer.summarize_transcript, transcript_chunks)
+        effective_key = self._resolve_key(api_key)
+        summarizer = (
+            self.summarizer
+            if (effective_key == self.gemini_api_key and self.summarizer is not None)
+            else Summarizer(effective_key)
+        )
+        return await self._run_with_retry(summarizer.summarize_transcript, transcript_chunks)
 
-    async def generate_tts(self, text: str) -> bytes:
-        """Synthesize text to WAV audio bytes."""
-        pcm_bytes = await asyncio.to_thread(self.llm.TTS, text)
+    async def generate_tts(
+        self,
+        text: str,
+        api_key: str | None = None,
+    ) -> bytes:
+        """Synthesize text to WAV audio bytes with BYOK & retry support."""
+        effective_key = self._resolve_key(api_key)
+        llm = (
+            self.llm
+            if (effective_key == self.gemini_api_key and self.llm is not None)
+            else GeminiLLM(effective_key)
+        )
+        pcm_bytes = await self._run_with_retry(llm.TTS, text)
         wav_buffer = wave_bytesio(pcm_bytes)
         return wav_buffer.getvalue()

@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from fastapi.testclient import TestClient
 
+from api.chat_service import GeminiServiceError
 from api.server import create_app
 from api.services import STATUS_PROCESSING, STATUS_READY
 
@@ -118,6 +119,83 @@ class TestServerEndpoints(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["content-type"], "audio/wav")
         self.assertEqual(response.content, b"RIFFdummywavdata")
+
+    def test_summary_and_tts_use_supabase_cache_and_byok_header(self):
+        mock_supa = MagicMock()
+        mock_supa.is_configured = True
+        mock_supa.get_summary = AsyncMock(side_effect=["Cached summary from DB", None])
+        mock_supa.save_summary = AsyncMock(return_value=True)
+        mock_supa.get_audio_for_video = AsyncMock(side_effect=[b"CACHEDWAV", None])
+        mock_supa.save_audio_for_video = AsyncMock(return_value="vid1/summary.wav")
+
+        mock_chat = MagicMock()
+        mock_chat.generate_summary = AsyncMock(return_value="Fresh regenerated summary")
+        mock_chat.generate_tts = AsyncMock(return_value=b"FRESHWAV")
+
+        mock_coord = MagicMock()
+        mock_coord.get_video_chunks.return_value = ["chunk 1"]
+
+        app = create_app(
+            store=self.mock_store,
+            coordinator=mock_coord,
+            chat_service=mock_chat,
+            supabase_store=mock_supa,
+        )
+        client = TestClient(app)
+
+        # Summary cache hit skips Gemini
+        r1 = client.post("/api/video/summary", json={"video_id": "vid1"})
+        self.assertEqual(r1.status_code, 200)
+        self.assertTrue(r1.json()["cached"])
+        mock_chat.generate_summary.assert_not_called()
+
+        # Summary force=True passes X-Gemini-Api-Key and writes to Supabase
+        r2 = client.post(
+            "/api/video/summary",
+            json={"video_id": "vid1", "force": True},
+            headers={"X-Gemini-Api-Key": "user_key_abc"},
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertFalse(r2.json()["cached"])
+        mock_chat.generate_summary.assert_awaited_once_with(["chunk 1"], api_key="user_key_abc")
+        mock_supa.save_summary.assert_awaited_once_with("vid1", "Fresh regenerated summary")
+
+        # TTS cache hit serves Supabase Storage bytes
+        a1 = client.post("/api/video/tts", json={"text": "Summary", "video_id": "vid1"})
+        self.assertEqual(a1.content, b"CACHEDWAV")
+
+        # TTS miss synthesizes with BYOK and saves to Storage
+        a2 = client.post(
+            "/api/video/tts",
+            json={"text": "Summary", "video_id": "vid1"},
+            headers={"X-Gemini-Api-Key": "user_key_abc"},
+        )
+        self.assertEqual(a2.content, b"FRESHWAV")
+        mock_chat.generate_tts.assert_awaited_once_with("Summary", api_key="user_key_abc")
+        mock_supa.save_audio_for_video.assert_awaited_once_with("vid1", b"FRESHWAV")
+
+    def test_summary_maps_gemini_service_error(self):
+        mock_supa = MagicMock()
+        mock_supa.is_configured = False
+        mock_chat = MagicMock()
+        mock_chat.generate_summary = AsyncMock(
+            side_effect=GeminiServiceError("invalid_api_key", "Bad key provided", status_code=401)
+        )
+        mock_coord = MagicMock()
+        mock_coord.get_video_chunks.return_value = ["chunk 1"]
+
+        app = create_app(
+            store=self.mock_store,
+            coordinator=mock_coord,
+            chat_service=mock_chat,
+            supabase_store=mock_supa,
+        )
+        client = TestClient(app)
+
+        res = client.post("/api/video/summary", json={"video_id": "vid1"})
+        self.assertEqual(res.status_code, 401)
+        self.assertEqual(res.json()["code"], "invalid_api_key")
+        self.assertEqual(res.json()["detail"], "Bad key provided")
 
 
 if __name__ == "__main__":

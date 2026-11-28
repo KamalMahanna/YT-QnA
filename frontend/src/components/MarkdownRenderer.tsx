@@ -10,7 +10,6 @@ interface MarkdownRendererProps {
 }
 
 function formatTimestampsToLinks(text: string): string {
-  // Matches [MM:SS] or [HH:MM:SS], optionally followed by (url)
   const regex = /\[(\d{1,2}:\d{2}(?::\d{2})?)\](?:\([^)]*\))?/g
   return text.replace(regex, (_match, ts) => {
     const parts = ts.split(':').map(Number)
@@ -32,7 +31,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   const processedContent = formatTimestampsToLinks(content)
 
   return (
-    <div className={`text-sm leading-relaxed text-zinc-300 font-normal ${className}`}>
+    <div className={`text-[16px] md:text-[18px] leading-[1.6] text-ink font-normal ${className}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -47,10 +46,10 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
                     e.stopPropagation()
                     onSeek(seconds)
                   }}
-                  className="inline-flex items-center gap-1 mx-1 px-2.5 py-0.5 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/[0.15] text-white text-[11px] font-mono font-medium align-middle active:scale-95 transition-all cursor-pointer select-none shadow-sm shadow-black/40"
+                  className="inline-flex items-center gap-1 mx-1 px-2.5 py-0.5 rounded-[14px] bg-sesame hover:bg-paper border-[2px] border-ink text-ink text-[14px] font-extrabold tabular-nums align-middle cursor-pointer select-none transition-colors"
                   title={`Jump to video at ${children}`}
                 >
-                  <Play className="w-2.5 h-2.5 fill-white text-white shrink-0" />
+                  <Play className="w-3 h-3 fill-ink text-ink shrink-0" aria-hidden="true" />
                   <span>{children}</span>
                 </button>
               )
@@ -60,30 +59,47 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-zinc-200 underline decoration-zinc-500 hover:text-white hover:decoration-white transition-colors"
+                className="text-ink font-extrabold underline decoration-[2px] underline-offset-4 hover:bg-sesame transition-colors"
               >
                 {children}
               </a>
             )
           },
-          p: ({ children }) => <p className="mb-2.5 last:mb-0 leading-relaxed text-zinc-300">{children}</p>,
-          ul: ({ children }) => <ul className="list-disc pl-5 mb-2.5 space-y-1 text-zinc-300">{children}</ul>,
-          ol: ({ children }) => <ol className="list-decimal pl-5 mb-2.5 space-y-1 text-zinc-300">{children}</ol>,
-          li: ({ children }) => <li className="text-zinc-300 leading-relaxed">{children}</li>,
-          strong: ({ children }) => <strong className="font-semibold text-white tracking-tight">{children}</strong>,
-          em: ({ children }) => <em className="italic text-zinc-400">{children}</em>,
+          h1: ({ children }) => (
+            <h3 className="font-display text-[26px] leading-tight text-ink mt-4 mb-2">{children}</h3>
+          ),
+          h2: ({ children }) => (
+            <h4 className="font-display text-[22px] leading-tight text-ink mt-4 mb-2">{children}</h4>
+          ),
+          h3: ({ children }) => (
+            <h5 className="font-extrabold text-[18px] leading-snug text-ink mt-3 mb-1.5">{children}</h5>
+          ),
+          p: ({ children }) => (
+            <p className="mb-3 last:mb-0 leading-[1.6] text-ink">{children}</p>
+          ),
+          ul: ({ children }) => (
+            <ul className="list-disc pl-6 mb-3 space-y-1.5 text-ink">{children}</ul>
+          ),
+          ol: ({ children }) => (
+            <ol className="list-decimal pl-6 mb-3 space-y-1.5 text-ink">{children}</ol>
+          ),
+          li: ({ children }) => <li className="text-ink leading-[1.6]">{children}</li>,
+          strong: ({ children }) => (
+            <strong className="font-extrabold text-ink">{children}</strong>
+          ),
+          em: ({ children }) => <em className="italic text-muted">{children}</em>,
           code: ({ children }) => (
-            <code className="bg-white/[0.07] text-zinc-200 font-mono text-xs px-1.5 py-0.5 rounded border border-white/[0.06]">
+            <code className="bg-sesame text-ink font-semibold text-[15px] px-1.5 py-0.5 rounded-[6px] border-[2px] border-ink">
               {children}
             </code>
           ),
           pre: ({ children }) => (
-            <pre className="bg-zinc-950 border border-white/[0.08] p-3.5 rounded-xl overflow-x-auto my-2 text-xs font-mono text-zinc-300">
+            <pre className="bg-ink text-cream border-[3px] border-ink p-4 rounded-[14px] overflow-x-auto my-3 text-[15px] font-semibold [&_code]:bg-transparent [&_code]:text-cream [&_code]:border-0 [&_code]:p-0">
               {children}
             </pre>
           ),
           blockquote: ({ children }) => (
-            <blockquote className="border-l-2 border-zinc-600 pl-3 my-2 text-zinc-400 italic">
+            <blockquote className="border-l-[4px] border-ink pl-4 my-3 text-muted italic">
               {children}
             </blockquote>
           ),

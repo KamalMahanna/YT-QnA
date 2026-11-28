@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Play, Pause } from 'lucide-react'
+import { StickerButton, StickerCard } from './StickerPrimitives'
 
 interface AudioPlayerProps {
   audioBlob: Blob | null
@@ -82,7 +83,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   }
 
   return (
-    <div className="w-full p-3 rounded-2xl apple-glass-card flex flex-col gap-2">
+    <StickerCard className="w-full p-4 flex flex-col gap-2">
       {audioUrl && (
         <audio
           ref={audioRef}
@@ -94,28 +95,35 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       )}
 
       <div className="flex items-center justify-between gap-3">
-        {/* Play / Action Button */}
-        <button
+        {/* Play / Fetch Audio Sticker Button */}
+        <StickerButton
+          size="sm"
+          variant="secondary"
           onClick={togglePlay}
           disabled={isLoading}
-          className="flex items-center justify-center w-10 h-10 rounded-full bg-white text-black hover:bg-zinc-200 active:scale-95 transition-all shadow-md shadow-white/10 shrink-0"
+          aria-label={isLoading ? 'Loading audio summary' : isPlaying ? 'Pause audio' : 'Play audio summary'}
+          className="px-4 py-3 shrink-0"
         >
           {isLoading ? (
-            <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
+            <span className="animate-stepped-blink">•••</span>
           ) : isPlaying ? (
-            <Pause className="w-4 h-4 fill-black" />
+            <Pause className="w-4 h-4 fill-cream" aria-hidden="true" />
           ) : (
-            <Play className="w-4 h-4 fill-black ml-0.5" />
+            <Play className="w-4 h-4 fill-cream" aria-hidden="true" />
           )}
-        </button>
+        </StickerButton>
 
         {/* Scrub bar & Timeline */}
-        <div className="flex-1 flex flex-col justify-center gap-1">
-          <div className="flex justify-between items-center text-[11px] text-zinc-400">
-            <span className="font-medium text-zinc-300">
-              {audioUrl ? 'Gemini Voice Summary' : 'Listen to Audio Summary'}
+        <div className="flex-1 flex flex-col justify-center gap-1.5 min-w-0">
+          <div className="flex justify-between items-center gap-2 text-[14px] font-extrabold text-ink">
+            <span className="truncate">
+              {isLoading
+                ? 'Generating voice briefing...'
+                : audioUrl
+                ? 'Gemini Voice Summary'
+                : 'Listen to Audio Summary'}
             </span>
-            <span>
+            <span className="tabular-nums shrink-0">
               {formatSec(currentTime)} / {formatSec(duration)}
             </span>
           </div>
@@ -127,20 +135,23 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             value={currentTime}
             onChange={handleSeek}
             disabled={!audioUrl}
-            className="w-full h-1.5 bg-zinc-700/60 rounded-lg appearance-none cursor-pointer accent-white"
+            aria-label="Audio summary playback position"
+            className="w-full h-3 bg-sesame border-[2px] border-ink rounded-[8px] appearance-none cursor-pointer accent-[#2B1608] disabled:bg-cream disabled:cursor-not-allowed"
           />
         </div>
 
         {/* Speed button */}
         {audioUrl && (
-          <button
+          <StickerButton
+            size="sm"
+            variant="sesame"
             onClick={cycleSpeed}
-            className="px-2 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-[11px] font-semibold text-zinc-300 active:scale-95 transition-all"
+            className="tabular-nums shrink-0"
           >
             {playbackRate}x
-          </button>
+          </StickerButton>
         )}
       </div>
-    </div>
+    </StickerCard>
   )
 }

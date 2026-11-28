@@ -1,13 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { ArrowUp, Trash2, Bot } from 'lucide-react'
+import { Trash2, Bot } from 'lucide-react'
 import type { ChatMessage } from '../types'
 import { MarkdownRenderer } from './MarkdownRenderer'
+import { StickerButton, StickerCard, StickerLabel } from './StickerPrimitives'
 
 interface ChatViewProps {
   messages: ChatMessage[]
   onSendMessage: (text: string) => void
   isStreaming: boolean
   streamingTokens: string
+  streamingStatus?: string | null
   onSeek: (seconds: number) => void
   onClearHistory: () => void
 }
@@ -17,6 +19,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onSendMessage,
   isStreaming,
   streamingTokens,
+  streamingStatus = null,
   onSeek,
   onClearHistory,
 }) => {
@@ -36,50 +39,54 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-[500px] sm:h-[560px] lg:h-[620px] w-full rounded-2xl apple-glass-card border border-white/[0.08] overflow-hidden shadow-2xl shadow-black/80">
+    <StickerCard className="flex flex-col h-[540px] sm:h-[600px] lg:h-[640px] w-full overflow-hidden">
       {/* Header with Clear Action */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.06] bg-white/[0.015]">
-        <div className="flex items-center gap-2">
-          <Bot className="w-4 h-4 text-zinc-400" />
-          <span className="text-xs font-semibold text-zinc-200 tracking-tight">Video Knowledge Chat</span>
+      <div className="flex items-center justify-between px-4 py-3 border-b-[3px] border-ink bg-cream">
+        <div className="flex items-center gap-2.5">
+          <Bot className="w-5 h-5 text-ink" aria-hidden="true" />
+          <span className="text-[18px] font-extrabold text-ink tracking-tight">
+            Video Knowledge Chat
+          </span>
         </div>
         {messages.length > 0 && (
-          <button
+          <StickerButton
+            size="sm"
+            variant="primary"
             onClick={onClearHistory}
-            className="flex items-center gap-1.5 text-[11px] text-zinc-500 hover:text-zinc-300 active:scale-95 transition-all p-1"
             title="Clear conversation"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="w-4 h-4" aria-hidden="true" />
             <span className="hidden sm:inline">Clear Chat</span>
-          </button>
+          </StickerButton>
         )}
       </div>
 
       {/* Messages Scroll Area */}
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-cream">
         {messages.length === 0 && !isStreaming && (
-          <div className="h-full flex flex-col items-center justify-center text-center p-4 sm:p-6 gap-3">
-            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-zinc-400 shadow-inner">
-              <Bot className="w-5 h-5 sm:w-6 sm:h-6" />
-            </div>
-            <p className="text-sm font-medium text-zinc-200">Ask anything about this video</p>
-            <p className="text-xs text-zinc-500 max-w-xs leading-relaxed">
+          <div className="h-full flex flex-col items-center justify-center text-center p-4 sm:p-6 gap-4">
+            <StickerLabel shadow={false}>Grounded RAG</StickerLabel>
+            <p className="font-display text-[28px] leading-tight text-ink">
+              Ask anything about this video
+            </p>
+            <p className="text-[16px] leading-[1.6] text-muted max-w-md">
               Every answer is verified against exact timestamps from the video transcript.
             </p>
 
-            <div className="flex flex-wrap gap-2 justify-center mt-3 max-w-md">
+            <div className="flex flex-wrap gap-2.5 justify-center mt-2 max-w-lg">
               {[
                 'What are the core conclusions?',
                 'Explain the main argument in detail',
                 'What was discussed in the beginning?',
               ].map((suggestion) => (
-                <button
+                <StickerButton
                   key={suggestion}
+                  size="sm"
+                  variant="sesame"
                   onClick={() => onSendMessage(suggestion)}
-                  className="text-xs px-3 py-1.5 rounded-full bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] text-zinc-300 active:scale-95 transition-transform duration-100 text-left"
                 >
                   {suggestion}
-                </button>
+                </StickerButton>
               ))}
             </div>
           </div>
@@ -91,10 +98,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
             className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
           >
             <div
-              className={`max-w-[88%] sm:max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+              className={`max-w-[88%] sm:max-w-[82%] rounded-[20px] border-[3px] border-ink px-4 py-3 shadow-[4px_4px_0_#2B1608] ${
                 msg.role === 'user'
-                  ? 'bg-white text-black font-medium shadow-md shadow-white/10'
-                  : 'bg-white/[0.035] border border-white/[0.08] text-zinc-200 shadow-sm'
+                  ? 'bg-ink text-cream font-semibold text-[18px] leading-[1.6]'
+                  : 'bg-cream text-ink'
               }`}
             >
               {msg.role === 'user' ? (
@@ -109,17 +116,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
         {/* Live Streaming Response Bubble */}
         {isStreaming && (
           <div className="flex flex-col items-start">
-            <div className="max-w-[88%] sm:max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-relaxed bg-white/[0.035] border border-white/[0.08] text-zinc-200 shadow-sm">
+            <div className="max-w-[88%] sm:max-w-[82%] rounded-[20px] border-[3px] border-ink bg-cream text-ink px-4 py-3 shadow-[4px_4px_0_#2B1608]">
               {streamingTokens ? (
                 <>
                   <MarkdownRenderer content={streamingTokens} onSeek={onSeek} />
-                  <span className="inline-block w-1.5 h-3.5 ml-1 bg-white/70 animate-pulse align-middle" />
+                  <span
+                    className="inline-block w-2.5 h-5 ml-1 bg-ink animate-stepped-blink align-middle"
+                    aria-hidden="true"
+                  />
                 </>
+              ) : streamingStatus ? (
+                <div className="space-y-2 py-1" role="status" aria-live="polite">
+                  <div className="flex items-center gap-2">
+                    <StickerLabel tone="sesame" shadow={false}>
+                      Retrying
+                    </StickerLabel>
+                    <span className="w-2.5 h-2.5 rounded-[4px] bg-ink animate-stepped-blink" aria-hidden="true" />
+                  </div>
+                  <p className="text-[16px] font-extrabold text-ink leading-snug">
+                    {streamingStatus}
+                  </p>
+                </div>
               ) : (
-                <div className="flex items-center gap-1.5 py-1 px-1">
-                  <span className="w-2 h-2 rounded-full bg-white/60 animate-bounce [animation-delay:-0.3s]" />
-                  <span className="w-2 h-2 rounded-full bg-white/60 animate-bounce [animation-delay:-0.15s]" />
-                  <span className="w-2 h-2 rounded-full bg-white/60 animate-bounce" />
+                <div className="flex items-center gap-2 py-1 px-1" aria-label="Gemini is thinking">
+                  <span className="w-3 h-3 rounded-[4px] bg-ink animate-stepped-blink" />
+                  <span className="w-3 h-3 rounded-[4px] bg-ink animate-stepped-blink [animation-delay:0.25s]" />
+                  <span className="w-3 h-3 rounded-[4px] bg-ink animate-stepped-blink [animation-delay:0.5s]" />
                 </div>
               )}
             </div>
@@ -129,32 +151,36 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Bottom Floating Pill Input */}
-      <form onSubmit={handleSubmit} className="p-2.5 sm:p-3 bg-white/[0.015] border-t border-white/[0.06]">
-        <div className="flex items-center gap-2 bg-zinc-900/90 border border-white/[0.1] rounded-full px-3 py-1.5 focus-within:border-white/30 focus-within:ring-1 focus-within:ring-white/20 transition-all duration-150">
+      {/* Bottom Attached Input Bar */}
+      <form onSubmit={handleSubmit} className="p-3 sm:p-4 bg-cream border-t-[3px] border-ink">
+        <div className="flex items-stretch bg-cream border-[3px] border-ink rounded-[14px] shadow-[4px_4px_0_#2B1608]">
+          <label htmlFor="chat-query-input" className="sr-only">
+            Ask a question about this video
+          </label>
           <input
+            id="chat-query-input"
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={isStreaming}
             placeholder={isStreaming ? 'Gemini is thinking...' : 'Ask a question about this video...'}
-            className="flex-1 bg-transparent text-base sm:text-sm text-zinc-100 placeholder:text-zinc-500 outline-none px-1"
+            className="flex-1 min-w-0 bg-transparent text-[18px] text-ink placeholder:text-muted px-4 py-3 rounded-l-[11px]"
           />
 
           <button
             type="submit"
             disabled={!input.trim() || isStreaming}
-            className={`w-8 h-8 rounded-full flex items-center justify-center transition-transform duration-100 shrink-0 ${
+            className={`px-6 py-3 text-[16px] font-extrabold border-l-[3px] border-ink rounded-r-[11px] transition-colors shrink-0 ${
               input.trim() && !isStreaming
-                ? 'bg-white text-black hover:bg-zinc-200 active:scale-90 shadow-md shadow-white/20'
-                : 'bg-white/[0.04] text-zinc-600 cursor-not-allowed'
+                ? 'bg-ink text-cream hover:bg-muted cursor-pointer'
+                : 'bg-cream text-muted cursor-not-allowed'
             }`}
             title="Send query"
           >
-            <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+            Send
           </button>
         </div>
       </form>
-    </div>
+    </StickerCard>
   )
 }

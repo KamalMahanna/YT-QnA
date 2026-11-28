@@ -53,7 +53,6 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
   }
 
   useEffect(() => {
-    // Load YouTube Iframe API script if not present
     if (!window.YT) {
       const tag = document.createElement('script')
       tag.src = 'https://www.youtube.com/iframe_api'
@@ -66,7 +65,6 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
 
       stopTimePolling()
 
-      // Destroy old instance if any
       if (playerRef.current) {
         try {
           playerRef.current.destroy()
@@ -87,7 +85,6 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
             if (onPlayerReady) onPlayerReady(event.target)
           },
           onStateChange: (event: any) => {
-            // 1: PLAYING, 2: PAUSED, 0: ENDED
             if (event.data === 1) {
               startTimePolling()
             } else {
@@ -126,7 +123,6 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
     }
   }, [videoId])
 
-  // Scrub when seekTimestamp prop updates
   useEffect(() => {
     if (seekTimestamp !== null && seekTimestamp !== undefined && playerRef.current && playerRef.current.seekTo) {
       try {
@@ -140,8 +136,10 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
   }, [seekTimestamp])
 
   return (
-    <div className="relative w-full aspect-video rounded-2xl overflow-hidden shadow-2xl shadow-black/80 border border-white/[0.08] bg-black">
-      <div ref={containerRef} className="w-full h-full" />
+    <div className="w-full p-[6px] bg-cream rounded-[20px] border-[3px] border-ink shadow-[4px_4px_0_#2B1608]">
+      <div className="relative w-full aspect-video rounded-[12px] overflow-hidden border-[3px] border-ink bg-black">
+        <div ref={containerRef} className="w-full h-full" />
+      </div>
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { MotionConfig } from 'motion/react'
 import { Navbar } from './components/Navbar'
 import { Sidebar } from './components/Sidebar'
 import { HeroSection } from './components/HeroSection'
@@ -7,8 +8,9 @@ import { YouTubePlayer } from './components/YouTubePlayer'
 import { ChatView } from './components/ChatView'
 import { SummaryView } from './components/SummaryView'
 import { TimelineStream } from './components/TimelineStream'
+import { Section, StickerButton, StickerCard, StickerLabel } from './components/StickerPrimitives'
 import type { ChatMessage, VideoStatus, TimelineBeat } from './types'
-import { MessageSquare, FileText, AlertCircle, Sparkles, Clock, LayoutGrid } from 'lucide-react'
+import { MessageSquare, FileText, AlertCircle, Clock, KeyRound } from 'lucide-react'
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || ''
 
@@ -23,28 +25,6 @@ export const App: React.FC = () => {
   const [videoId, setVideoId] = useState<string | null>(null)
   const [forceReindex, setForceReindex] = useState(false)
   const [activeTab, setActiveTab] = useState<'timeline' | 'chat' | 'summary'>('timeline')
-
-  // Theme state & persistence
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    return (localStorage.getItem('yt_theme') as 'dark' | 'light') || 'dark'
-  })
-
-  // Apply theme to document element
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
-    if (theme === 'light') {
-      document.documentElement.classList.add('theme-light')
-      document.documentElement.classList.remove('dark')
-    } else {
-      document.documentElement.classList.remove('theme-light')
-      document.documentElement.classList.add('dark')
-    }
-    localStorage.setItem('yt_theme', theme)
-  }, [theme])
-
-  const handleToggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
-  }
 
   // Sidebar state & persistence
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
@@ -76,12 +56,35 @@ export const App: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamingTokens, setStreamingTokens] = useState('')
+  const [streamingStatus, setStreamingStatus] = useState<string | null>(null)
 
   // Summary & TTS Audio state
   const [summary, setSummary] = useState<string | null>(null)
   const [isLoadingSummary, setIsLoadingSummary] = useState(false)
+  const [summaryError, setSummaryError] = useState<string | null>(null)
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null)
   const [isLoadingAudio, setIsLoadingAudio] = useState(false)
+  const [audioError, setAudioError] = useState<string | null>(null)
+
+  // Optional user-provided Gemini API key (session-only BYOK)
+  const [geminiApiKey, setGeminiApiKey] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem('yt_gemini_api_key') || ''
+    } catch {
+      return ''
+    }
+  })
+  const [keyDraft, setKeyDraft] = useState<string>(geminiApiKey)
+  const [showKeyPanel, setShowKeyPanel] = useState(false)
+  const [revealKey, setRevealKey] = useState(false)
+
+  const buildJsonHeaders = () => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (geminiApiKey.trim()) {
+      headers['X-Gemini-Api-Key'] = geminiApiKey.trim()
+    }
+    return headers
+  }
 
   // Health check on mount (wake up Render backend)
   useEffect(() => {
@@ -133,7 +136,9 @@ export const App: React.FC = () => {
     } else {
       setSummary(null)
     }
+    setSummaryError(null)
     setAudioBlob(null)
+    setAudioError(null)
   }, [videoId])
 
   // Fetch chronological timeline when video is ready
@@ -245,9 +250,9 @@ export const App: React.FC = () => {
     setMessages((prev) => [...prev, userMessage])
     setIsStreaming(true)
     setStreamingTokens('')
+    setStreamingStatus(null)
 
     try {
-      // Build history for backend
       const historyContext = messages.map((m) => ({
         role: m.role,
         text: m.text,
@@ -255,13 +260,24 @@ export const App: React.FC = () => {
 
       const response = await fetch(`${BACKEND_URL}/api/chat/stream`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildJsonHeaders(),
         body: JSON.stringify({
           video_id: videoId,
           prompt: promptText,
           history: historyContext,
         }),
       })
+
+      if (!response.ok) {
+        let detail = `Request failed (${response.status})`
+        try {
+          const errData = await response.json()
+          detail = errData.detail || errData.error || detail
+        } catch {
+          // ignore non-JSON body
+        }
+        throw new Error(detail)
+      }
 
       if (!response.body) {
         throw new Error('ReadableStream not supported by browser.')
@@ -270,6 +286,7 @@ export const App: React.FC = () => {
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let accumulatedText = ''
+      let streamError: string | null = null
 
       while (true) {
         const { value, done } = await reader.read()
@@ -282,9 +299,14 @@ export const App: React.FC = () => {
           if (line.startsWith('data: ')) {
             try {
               const eventData = JSON.parse(line.slice(6))
-              if (eventData.type === 'token') {
+              if (eventData.type === 'status') {
+                setStreamingStatus(eventData.message || 'Retrying request...')
+              } else if (eventData.type === 'token') {
+                setStreamingStatus(null)
                 accumulatedText += eventData.token
                 setStreamingTokens(accumulatedText)
+              } else if (eventData.type === 'error') {
+                streamError = eventData.error || 'Failed to generate response.'
               }
             } catch {
               // Ignore partial JSON
@@ -293,11 +315,14 @@ export const App: React.FC = () => {
         }
       }
 
-      // Finalize assistant message
+      if (streamError) {
+        throw new Error(streamError)
+      }
+
       const assistantMessage: ChatMessage = {
         id: `asst-${Date.now()}`,
         role: 'model',
-        text: accumulatedText,
+        text: accumulatedText || 'No response received from Gemini.',
         createdAt: Date.now(),
       }
 
@@ -306,34 +331,42 @@ export const App: React.FC = () => {
       const errorMessage: ChatMessage = {
         id: `err-${Date.now()}`,
         role: 'model',
-        text: `Error generating response: ${err.message}`,
+        text: `**Request Failed:** ${err.message}`,
         createdAt: Date.now(),
       }
       setMessages((prev) => [...prev, errorMessage])
     } finally {
       setIsStreaming(false)
       setStreamingTokens('')
+      setStreamingStatus(null)
     }
   }
 
   // Generate Summary
-  const handleGenerateSummary = async () => {
+  const handleGenerateSummary = async (force = false) => {
     if (!videoId) return
     setIsLoadingSummary(true)
+    setSummaryError(null)
+    if (force) {
+      setAudioBlob(null)
+      setAudioError(null)
+    }
 
     try {
       const res = await fetch(`${BACKEND_URL}/api/video/summary`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ video_id: videoId }),
+        headers: buildJsonHeaders(),
+        body: JSON.stringify({ video_id: videoId, force }),
       })
       const data = await res.json()
-      if (res.ok && data.summary) {
+      if (!res.ok) {
+        setSummaryError(data.detail || data.error || 'Failed to generate summary.')
+      } else if (data.summary) {
         setSummary(data.summary)
         localStorage.setItem(`yt_summary_${videoId}`, data.summary)
       }
-    } catch {
-      // ignore
+    } catch (err: any) {
+      setSummaryError(err?.message || 'Network error generating summary.')
     } finally {
       setIsLoadingSummary(false)
     }
@@ -343,19 +376,29 @@ export const App: React.FC = () => {
   const handleFetchAudio = async () => {
     if (!summary) return
     setIsLoadingAudio(true)
+    setAudioError(null)
 
     try {
       const res = await fetch(`${BACKEND_URL}/api/video/tts`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: summary }),
+        headers: buildJsonHeaders(),
+        body: JSON.stringify({ text: summary, video_id: videoId }),
       })
       if (res.ok) {
         const blob = await res.blob()
         setAudioBlob(blob)
+      } else {
+        let detail = `Audio generation failed (${res.status})`
+        try {
+          const errData = await res.json()
+          detail = errData.detail || errData.error || detail
+        } catch {
+          // ignore
+        }
+        setAudioError(detail)
       }
-    } catch {
-      // ignore
+    } catch (err: any) {
+      setAudioError(err?.message || 'Network error generating audio.')
     } finally {
       setIsLoadingAudio(false)
     }
@@ -372,267 +415,394 @@ export const App: React.FC = () => {
     setSeekTimestamp(seconds)
   }
 
-  return (
-    <div
-      className={`min-h-screen flex font-sans transition-colors duration-200 ${
-        theme === 'light'
-          ? 'bg-[#fafafa] text-[#121212] selection:bg-black/10 selection:text-black'
-          : 'bg-black text-[#ededed] selection:bg-white/20 selection:text-white'
-      }`}
-    >
-      {/* Minimizable Sidebar */}
-      <Sidebar
-        isCollapsed={isSidebarCollapsed}
-        setIsCollapsed={(val) => {
-          setIsSidebarCollapsed(val)
-          localStorage.setItem('yt_sidebar_collapsed', String(val))
-        }}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        videoId={videoId}
-        recentVideos={recentVideos}
-        onSelectVideo={(vid) => {
-          setVideoId(vid)
-          setUrl(`https://www.youtube.com/watch?v=${vid}`)
-          setVideoStatus({ status: 'ready' })
-        }}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-      />
+  const handleAnalyzeFocus = () => {
+    const inputEl = document.getElementById('hero-url-input') as HTMLInputElement | null
+    if (inputEl) {
+      inputEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      setTimeout(() => inputEl.focus(), 250)
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+  }
 
-      {/* Main Content Area pushed over by sidebar on desktop */}
-      <div
-        className={`flex-1 flex flex-col min-w-0 transition-[padding-left] duration-200 ease-out ${
-          isSidebarCollapsed ? 'md:pl-16' : 'md:pl-64'
-        }`}
-      >
-        {/* 1. Sticky Apple Glass Navbar */}
-        <Navbar
-          url={url}
-          setUrl={setUrl}
-          onProcess={handleProcess}
-          isProcessing={isProcessing}
-          backendStatus={backendStatus}
-          forceReindex={forceReindex}
-          setForceReindex={setForceReindex}
-          onToggleSidebar={() => {
-            setIsSidebarCollapsed((prev) => {
-              const next = !prev
-              localStorage.setItem('yt_sidebar_collapsed', String(next))
-              return next
-            })
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen flex font-sans bg-paper text-ink selection:bg-sesame selection:text-ink">
+        {/* Minimizable Cream Sidebar */}
+        <Sidebar
+          isCollapsed={isSidebarCollapsed}
+          setIsCollapsed={(val) => {
+            setIsSidebarCollapsed(val)
+            localStorage.setItem('yt_sidebar_collapsed', String(val))
+          }}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          videoId={videoId}
+          recentVideos={recentVideos}
+          onSelectVideo={(vid) => {
+            setVideoId(vid)
+            setUrl(`https://www.youtube.com/watch?v=${vid}`)
+            setVideoStatus({ status: 'ready' })
           }}
         />
 
-        {/* 2. Editorial Hero Section */}
-        <HeroSection
-          url={url}
-          setUrl={setUrl}
-          onProcess={handleProcess}
-          isProcessing={isProcessing}
-          forceReindex={forceReindex}
-          setForceReindex={setForceReindex}
-        />
-
-        {/* 3. The 4-Act Storyline & Architecture Bento */}
-        <StorylineSection />
-
-        {/* 4. The Actual Product: Interactive Studio Workspace */}
-        <section
-          id="studio-workspace"
-          className="w-full max-w-7xl mx-auto px-3 sm:px-6 py-12 sm:py-16 scroll-mt-20 flex flex-col gap-6"
+        {/* Main Content Area pushed over by sidebar on desktop */}
+        <div
+          className={`flex-1 flex flex-col min-w-0 transition-[padding-left] duration-200 ease-out motion-reduce:transition-none ${
+            isSidebarCollapsed ? 'md:pl-16' : 'md:pl-64'
+          }`}
         >
-        {/* Workspace Title & Live Status */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-5">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <LayoutGrid className="w-4 h-4 text-zinc-400" />
-              <span className="text-xs font-mono tracking-widest text-zinc-400 uppercase">
-                Interactive Workspace
-              </span>
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Studio Environment
-            </h2>
-          </div>
+          {/* 1. Orange 80px Navbar */}
+          <Navbar
+            backendStatus={backendStatus}
+            onToggleSidebar={() => {
+              setIsSidebarCollapsed((prev) => {
+                const next = !prev
+                localStorage.setItem('yt_sidebar_collapsed', String(next))
+                return next
+              })
+            }}
+            onAnalyzeAction={handleAnalyzeFocus}
+          />
 
-          {videoId && (
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-xs font-mono text-zinc-300">
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                <span>Video: {videoId}</span>
-              </div>
-            </div>
-          )}
-        </div>
+          <main className="flex-1">
+            {/* 2. Editorial Sticker Hero Section */}
+            <HeroSection
+              url={url}
+              setUrl={setUrl}
+              onProcess={handleProcess}
+              isProcessing={isProcessing}
+              forceReindex={forceReindex}
+              setForceReindex={setForceReindex}
+            />
 
-        {/* Error notification if video processing failed */}
-        {videoStatus?.status === 'failed' && (
-          <div className="flex items-center gap-3 p-3.5 sm:p-4 rounded-2xl bg-zinc-900/90 border border-white/15 text-zinc-200 text-sm shadow-lg">
-            <AlertCircle className="w-5 h-5 text-zinc-400 shrink-0" />
-            <span className="leading-snug">{videoStatus.error || 'Failed to process video.'}</span>
-          </div>
-        )}
+            {/* 3. Alternating Cream / Orange / Brown Storyline & Architecture Bands */}
+            <StorylineSection />
 
-        {/* Video Processing State Banner */}
-        {isProcessing && (
-          <div className="flex items-center justify-between p-4 sm:p-5 rounded-2xl apple-glass border border-white/20 bg-white/[0.02]">
-            <div className="flex items-center gap-3.5">
-              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-              <div>
-                <p className="text-sm font-medium text-white">Extracting & indexing transcript...</p>
-                <p className="text-xs text-zinc-400">Partitioning Pinecone vectors & caching chunks</p>
-              </div>
-            </div>
-          </div>
-        )}
+            {/* 4. Interactive Studio Workspace (Orange Band with Cream Sticker Panels) */}
+            <Section id="studio-workspace" band="paper">
+              <div className="flex flex-col gap-8">
+                {/* Workspace Title, Optional Gemini Key & Active Video Sticker */}
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b-[3px] border-ink pb-6">
+                  <div className="space-y-3">
+                    <StickerLabel>Interactive Workspace</StickerLabel>
+                    <h2 className="font-display text-ink text-[clamp(40px,5.4vw,84px)] leading-[0.98] tracking-tight">
+                      Studio Environment
+                    </h2>
+                  </div>
 
-        {/* Studio Empty State when no video is loaded yet */}
-        {!videoId && !isProcessing && (
-          <div className="p-8 sm:p-16 rounded-3xl apple-glass-card border border-white/[0.08] flex flex-col items-center justify-center text-center gap-4">
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-3xl bg-zinc-900 border border-white/10 flex items-center justify-center shadow-2xl">
-              <Sparkles className="w-7 h-7 sm:w-8 sm:h-8 text-zinc-300" />
-            </div>
-            <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-              Studio Awaiting Video Stream
-            </h3>
-            <p className="text-xs sm:text-sm text-zinc-400 max-w-md leading-relaxed">
-              Paste any YouTube lecture link in the top bar or select one of the curated lectures above to load the synchronized playhead, transcript beats, and conversational intelligence.
-            </p>
-          </div>
-        )}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <StickerButton
+                      size="sm"
+                      variant={geminiApiKey ? 'sesame' : 'primary'}
+                      onClick={() => {
+                        setKeyDraft(geminiApiKey)
+                        setShowKeyPanel((prev) => !prev)
+                      }}
+                    >
+                      <KeyRound className="w-4 h-4" aria-hidden="true" />
+                      <span>{geminiApiKey ? 'Gemini Key: Personal' : 'Add Gemini Key'}</span>
+                    </StickerButton>
 
-        {/* Loaded Video View: Responsive Split Layout */}
-        {videoId && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
-            {/* Left Column: Synchronized YouTube Player (Sticky on Desktop) */}
-            <div className="lg:col-span-5 xl:col-span-5 lg:sticky lg:top-24 flex flex-col gap-3.5">
-              <YouTubePlayer
-                videoId={videoId}
-                seekTimestamp={seekTimestamp}
-                onTimeUpdate={(time, playing) => {
-                  setCurrentTime(time)
-                  setIsPlaying(playing)
-                }}
-              />
-
-              <div className="p-3 sm:p-4 rounded-2xl apple-glass-card text-xs text-zinc-400 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className={`w-2 h-2 rounded-full ${isPlaying ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)] animate-pulse' : 'bg-zinc-600'}`} />
-                  <span className="font-mono text-zinc-200">{formatSeconds(currentTime)}</span>
+                    {videoId && (
+                      <StickerLabel tone="sesame" tabularNums>
+                        Video: {videoId}
+                      </StickerLabel>
+                    )}
+                  </div>
                 </div>
-                <span>ID: <span className="font-mono text-zinc-200">{videoId}</span></span>
-                {videoStatus?.chunk_count && (
-                  <span className="hidden sm:inline">{videoStatus.chunk_count} beats</span>
+
+                {/* Optional BYOK Gemini Key Panel */}
+                {showKeyPanel && (
+                  <StickerCard className="p-5 sm:p-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <StickerLabel shadow={false}>Optional BYOK</StickerLabel>
+                        <h3 className="text-[18px] font-extrabold text-ink">
+                          Personal Gemini API Key
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRevealKey((prev) => !prev)}
+                        className="text-[14px] font-extrabold text-ink underline decoration-[2px] underline-offset-4 cursor-pointer"
+                      >
+                        {revealKey ? 'Hide Key' : 'Show Key'}
+                      </button>
+                    </div>
+
+                    <p className="text-[16px] leading-[1.6] text-muted">
+                      Optional: paste your own Gemini API key to run Q&amp;A, summaries, and voice briefings against your personal quota. Kept only in this browser session and never stored on our server.
+                    </p>
+
+                    <div className="flex flex-col sm:flex-row items-stretch gap-3">
+                      <label htmlFor="byok-gemini-input" className="sr-only">
+                        Personal Gemini API key
+                      </label>
+                      <input
+                        id="byok-gemini-input"
+                        type={revealKey ? 'text' : 'password'}
+                        value={keyDraft}
+                        onChange={(e) => setKeyDraft(e.target.value)}
+                        placeholder="AIza..."
+                        className="flex-1 min-w-0 px-4 py-3 rounded-[14px] border-[3px] border-ink bg-cream text-[16px] text-ink placeholder:text-muted"
+                      />
+                      <StickerButton
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          const cleaned = keyDraft.trim()
+                          setGeminiApiKey(cleaned)
+                          try {
+                            if (cleaned) {
+                              sessionStorage.setItem('yt_gemini_api_key', cleaned)
+                            } else {
+                              sessionStorage.removeItem('yt_gemini_api_key')
+                            }
+                          } catch {
+                            // ignore storage errors
+                          }
+                          setShowKeyPanel(false)
+                        }}
+                      >
+                        Save Key
+                      </StickerButton>
+                      {geminiApiKey && (
+                        <StickerButton
+                          size="sm"
+                          variant="primary"
+                          onClick={() => {
+                            setGeminiApiKey('')
+                            setKeyDraft('')
+                            try {
+                              sessionStorage.removeItem('yt_gemini_api_key')
+                            } catch {
+                              // ignore
+                            }
+                            setShowKeyPanel(false)
+                          }}
+                        >
+                          Use Server Key
+                        </StickerButton>
+                      )}
+                    </div>
+                  </StickerCard>
+                )}
+
+                {/* Error notification if video processing failed */}
+                {videoStatus?.status === 'failed' && (
+                  <StickerCard className="p-4 sm:p-5 flex items-center gap-3.5 bg-sesame">
+                    <AlertCircle className="w-5 h-5 text-ink shrink-0" aria-hidden="true" />
+                    <span className="text-[16px] font-extrabold text-ink leading-snug">
+                      {videoStatus.error || 'Failed to process video.'}
+                    </span>
+                  </StickerCard>
+                )}
+
+                {/* Video Processing State Banner */}
+                {isProcessing && (
+                  <StickerCard className="p-5 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-4">
+                      <span
+                        className="w-4 h-4 rounded-[4px] bg-ink animate-stepped-blink shrink-0"
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <p className="text-[18px] font-extrabold text-ink">
+                          Extracting &amp; indexing transcript...
+                        </p>
+                        <p className="text-[16px] text-muted">
+                          Partitioning Pinecone vectors &amp; caching chunks
+                        </p>
+                      </div>
+                    </div>
+                  </StickerCard>
+                )}
+
+                {/* Studio Empty State when no video is loaded yet */}
+                {!videoId && !isProcessing && (
+                  <StickerCard className="p-8 sm:p-14 flex flex-col items-center justify-center text-center gap-5">
+                    <StickerLabel>Awaiting Stream</StickerLabel>
+                    <h3 className="font-display text-[32px] sm:text-[42px] leading-tight text-ink">
+                      Studio Awaiting Video Stream
+                    </h3>
+                    <p className="text-[18px] leading-[1.6] text-muted max-w-lg">
+                      Paste any YouTube lecture link in the top input or select one of the curated lectures above to load the synchronized playhead, transcript beats, and conversational intelligence.
+                    </p>
+                    <StickerButton variant="primary" onClick={handleAnalyzeFocus}>
+                      Paste a YouTube Link
+                    </StickerButton>
+                  </StickerCard>
+                )}
+
+                {/* Loaded Video View: 5/7 Split Layout with Sticky Player */}
+                {videoId && (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                    {/* Left Column: Sticky Framed YouTube Player */}
+                    <div className="lg:col-span-5 lg:sticky lg:top-24 flex flex-col gap-4">
+                      <YouTubePlayer
+                        videoId={videoId}
+                        seekTimestamp={seekTimestamp}
+                        onTimeUpdate={(time, playing) => {
+                          setCurrentTime(time)
+                          setIsPlaying(playing)
+                        }}
+                      />
+
+                      <StickerCard className="p-4 flex flex-wrap items-center justify-between gap-2 text-[14px] font-extrabold text-ink">
+                        <div className="flex items-center gap-2">
+                          <StickerLabel tone={isPlaying ? 'sesame' : 'cream'} shadow={false} tabularNums>
+                            {isPlaying ? 'Playing' : 'Paused'} • {formatSeconds(currentTime)}
+                          </StickerLabel>
+                        </div>
+                        <span className="tabular-nums">ID: {videoId}</span>
+                        {videoStatus?.chunk_count !== undefined && (
+                          <span className="tabular-nums">{videoStatus.chunk_count} beats</span>
+                        )}
+                      </StickerCard>
+                    </div>
+
+                    {/* Right Column: Sticker Tabs & Content Panels */}
+                    <div className="lg:col-span-7 flex flex-col gap-5">
+                      <div role="tablist" aria-label="Studio views" className="flex flex-wrap gap-3">
+                        <StickerButton
+                          role="tab"
+                          aria-selected={activeTab === 'timeline'}
+                          size="sm"
+                          variant={activeTab === 'timeline' ? 'secondary' : 'primary'}
+                          onClick={() => setActiveTab('timeline')}
+                        >
+                          <Clock className="w-4 h-4" aria-hidden="true" />
+                          <span>Storyline Beats</span>
+                        </StickerButton>
+                        <StickerButton
+                          role="tab"
+                          aria-selected={activeTab === 'chat'}
+                          size="sm"
+                          variant={activeTab === 'chat' ? 'secondary' : 'primary'}
+                          onClick={() => setActiveTab('chat')}
+                        >
+                          <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                          <span>Interactive Q&amp;A</span>
+                        </StickerButton>
+                        <StickerButton
+                          role="tab"
+                          aria-selected={activeTab === 'summary'}
+                          size="sm"
+                          variant={activeTab === 'summary' ? 'secondary' : 'primary'}
+                          onClick={() => setActiveTab('summary')}
+                        >
+                          <FileText className="w-4 h-4" aria-hidden="true" />
+                          <span>Summary &amp; Audio</span>
+                        </StickerButton>
+                      </div>
+
+                      {activeTab === 'timeline' && (
+                        <TimelineStream
+                          timeline={timeline}
+                          currentTime={currentTime}
+                          isPlaying={isPlaying}
+                          onSeek={handleSeek}
+                          isLoading={isLoadingTimeline}
+                        />
+                      )}
+
+                      {activeTab === 'chat' && (
+                        <ChatView
+                          messages={messages}
+                          onSendMessage={handleSendMessage}
+                          isStreaming={isStreaming}
+                          streamingTokens={streamingTokens}
+                          streamingStatus={streamingStatus}
+                          onSeek={handleSeek}
+                          onClearHistory={handleClearHistory}
+                        />
+                      )}
+
+                      {activeTab === 'summary' && (
+                        <SummaryView
+                          summary={summary}
+                          isLoadingSummary={isLoadingSummary}
+                          summaryError={summaryError}
+                          onGenerateSummary={handleGenerateSummary}
+                          audioBlob={audioBlob}
+                          isLoadingAudio={isLoadingAudio}
+                          audioError={audioError}
+                          onFetchAudio={handleFetchAudio}
+                          onSeek={handleSeek}
+                        />
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
+            </Section>
+          </main>
 
-            {/* Right Column: Apple Segmented Tabs & Content */}
-            <div className="lg:col-span-7 xl:col-span-7 flex flex-col gap-4">
-              {/* Segmented Pill Tabs */}
-              <div className="flex p-1 rounded-full bg-zinc-950 border border-white/[0.08] w-fit">
+          {/* 5. Brown Footer with Cream Links & Full-Width Cropped Orange Wordmark */}
+          <footer className="w-full bg-ink text-cream surface-ink pt-14 overflow-hidden pb-24 md:pb-0">
+            <div className="max-w-[1200px] mx-auto px-4 md:px-6 flex flex-col items-center text-center gap-6">
+              <div className="flex flex-wrap items-center justify-center gap-6">
                 <button
-                  onClick={() => setActiveTab('timeline')}
-                  className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-medium transition-transform duration-100 ${
-                    activeTab === 'timeline'
-                      ? 'apple-pill-active'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
+                  type="button"
+                  onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                  className="font-sans font-extrabold text-[16px] text-cream hover:underline decoration-[3px] underline-offset-4 cursor-pointer"
                 >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>Storyline Beats</span>
+                  Top
                 </button>
                 <button
-                  onClick={() => setActiveTab('chat')}
-                  className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-medium transition-transform duration-100 ${
-                    activeTab === 'chat'
-                      ? 'apple-pill-active'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
+                  type="button"
+                  onClick={() => document.getElementById('storyline')?.scrollIntoView({ behavior: 'smooth' })}
+                  className="font-sans font-extrabold text-[16px] text-cream hover:underline decoration-[3px] underline-offset-4 cursor-pointer"
                 >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span>Interactive Q&A</span>
+                  Storyline
                 </button>
                 <button
-                  onClick={() => setActiveTab('summary')}
-                  className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-medium transition-transform duration-100 ${
-                    activeTab === 'summary'
-                      ? 'apple-pill-active'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
+                  type="button"
+                  onClick={() => document.getElementById('architecture')?.scrollIntoView({ behavior: 'smooth' })}
+                  className="font-sans font-extrabold text-[16px] text-cream hover:underline decoration-[3px] underline-offset-4 cursor-pointer"
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Summary & Audio</span>
+                  Architecture
+                </button>
+                <button
+                  type="button"
+                  onClick={() => document.getElementById('studio-workspace')?.scrollIntoView({ behavior: 'smooth' })}
+                  className="font-sans font-extrabold text-[16px] text-cream hover:underline decoration-[3px] underline-offset-4 cursor-pointer"
+                >
+                  Studio
                 </button>
               </div>
 
-              {/* Tab Panes */}
-              {activeTab === 'timeline' && (
-                <TimelineStream
-                  timeline={timeline}
-                  currentTime={currentTime}
-                  isPlaying={isPlaying}
-                  onSeek={handleSeek}
-                  isLoading={isLoadingTimeline}
-                />
-              )}
-
-              {activeTab === 'chat' && (
-                <ChatView
-                  messages={messages}
-                  onSendMessage={handleSendMessage}
-                  isStreaming={isStreaming}
-                  streamingTokens={streamingTokens}
-                  onSeek={handleSeek}
-                  onClearHistory={handleClearHistory}
-                />
-              )}
-
-              {activeTab === 'summary' && (
-                <SummaryView
-                  summary={summary}
-                  isLoadingSummary={isLoadingSummary}
-                  onGenerateSummary={handleGenerateSummary}
-                  audioBlob={audioBlob}
-                  isLoadingAudio={isLoadingAudio}
-                  onFetchAudio={handleFetchAudio}
-                  onSeek={handleSeek}
-                />
-              )}
+              <div className="space-y-1.5 text-[14px] font-semibold text-cream">
+                <p>Engineered with FastAPI • Pinecone Serverless • Gemini 2.5 • React 19 • Tailwind 4</p>
+                <p>Warm Sticker Design • Studio Edition</p>
+              </div>
             </div>
-          </div>
-        )}
-      </section>
 
-      {/* 5. Minimalist Monochrome Studio Footer */}
-      <footer
-        className={`w-full border-t py-8 sm:py-12 mt-12 text-center text-xs font-mono space-y-3 transition-colors ${
-          theme === 'light'
-            ? 'border-black/[0.08] bg-[#fafafa] text-zinc-600'
-            : 'border-white/[0.08] bg-black text-zinc-500'
-        }`}
-      >
-        <div className="flex items-center justify-center gap-6 text-zinc-400">
-          <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="hover:text-white transition-colors cursor-pointer">
-            Top
-          </button>
-          <button onClick={() => document.getElementById('storyline')?.scrollIntoView({ behavior: 'smooth' })} className="hover:text-white transition-colors cursor-pointer">
-            Storyline
-          </button>
-          <button onClick={() => document.getElementById('architecture')?.scrollIntoView({ behavior: 'smooth' })} className="hover:text-white transition-colors cursor-pointer">
-            Architecture
-          </button>
-          <button onClick={() => document.getElementById('studio-workspace')?.scrollIntoView({ behavior: 'smooth' })} className="hover:text-white transition-colors cursor-pointer">
-            Studio
-          </button>
+            <div
+              className="w-full overflow-hidden pt-8 select-none [container-type:inline-size]"
+              aria-hidden="true"
+            >
+              <p className="font-display text-paper text-center whitespace-nowrap leading-[0.8] text-[14.2cqw] -mb-[0.14em] tracking-tight">
+                YouTube QnA
+              </p>
+            </div>
+          </footer>
         </div>
-        <p>Engineered with FastAPI • Pinecone Serverless • Gemini 2.5 • React 19 • Tailwind 4</p>
-        <p className="text-[11px] text-zinc-600">Pure Monochrome • Apple Design Language • Studio Edition</p>
-      </footer>
-    </div>
-  </div>
-)
+
+        {/* Fixed Mobile Bottom Primary Sticker CTA (< 768px, full width minus 32px, safe-area padding) */}
+        <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pointer-events-none">
+          <StickerButton
+            variant="primary"
+            onClick={handleAnalyzeFocus}
+            className="w-full pointer-events-auto"
+          >
+            {videoId ? 'Analyze Another Video' : 'Analyze a Video'}
+          </StickerButton>
+        </div>
+      </div>
+    </MotionConfig>
+  )
 }
 
 export default App

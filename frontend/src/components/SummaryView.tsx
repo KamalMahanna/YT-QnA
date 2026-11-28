@@ -1,14 +1,17 @@
 import React from 'react'
-import { Sparkles, RefreshCw } from 'lucide-react'
+import { Sparkles, RefreshCw, AlertCircle } from 'lucide-react'
 import { AudioPlayer } from './AudioPlayer'
 import { MarkdownRenderer } from './MarkdownRenderer'
+import { StickerButton, StickerCard } from './StickerPrimitives'
 
 interface SummaryViewProps {
   summary: string | null
   isLoadingSummary: boolean
-  onGenerateSummary: () => void
+  summaryError?: string | null
+  onGenerateSummary: (force?: boolean) => void
   audioBlob: Blob | null
   isLoadingAudio: boolean
+  audioError?: string | null
   onFetchAudio: () => void
   onSeek?: (seconds: number) => void
 }
@@ -16,14 +19,16 @@ interface SummaryViewProps {
 export const SummaryView: React.FC<SummaryViewProps> = ({
   summary,
   isLoadingSummary,
+  summaryError = null,
   onGenerateSummary,
   audioBlob,
   isLoadingAudio,
+  audioError = null,
   onFetchAudio,
   onSeek = () => {},
 }) => {
   return (
-    <div className="flex flex-col gap-4 w-full">
+    <div className="flex flex-col gap-5 w-full">
       {/* Audio Player Card */}
       {summary && (
         <AudioPlayer
@@ -33,46 +38,62 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
         />
       )}
 
+      {audioError && (
+        <StickerCard className="p-4 flex items-center gap-3 bg-sesame">
+          <AlertCircle className="w-5 h-5 text-ink shrink-0" aria-hidden="true" />
+          <p className="text-[16px] font-extrabold text-ink leading-snug">{audioError}</p>
+        </StickerCard>
+      )}
+
       {/* Summary Content Card */}
-      <div className="p-6 rounded-2xl apple-glass-card border border-white/[0.08] relative">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-zinc-400" />
-            <h2 className="text-sm font-semibold text-white tracking-tight">Executive Summary</h2>
+      <StickerCard className="p-6">
+        <div className="flex items-center justify-between gap-3 mb-5 pb-4 border-b-[3px] border-ink">
+          <div className="flex items-center gap-2.5">
+            <Sparkles className="w-5 h-5 text-ink shrink-0" aria-hidden="true" />
+            <h3 className="font-display text-[26px] leading-none text-ink">
+              Executive Summary
+            </h3>
           </div>
 
           {summary && !isLoadingSummary && (
-            <button
-              onClick={onGenerateSummary}
-              className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] transition-colors"
+            <StickerButton
+              size="sm"
+              variant="sesame"
+              onClick={() => onGenerateSummary(true)}
             >
-              <RefreshCw className="w-3 h-3" />
+              <RefreshCw className="w-4 h-4" aria-hidden="true" />
               <span>Regenerate</span>
-            </button>
+            </StickerButton>
           )}
         </div>
 
+        {summaryError && (
+          <div className="mb-4 p-4 rounded-[14px] border-[3px] border-ink bg-sesame flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-ink shrink-0" aria-hidden="true" />
+            <p className="text-[16px] font-extrabold text-ink leading-snug">{summaryError}</p>
+          </div>
+        )}
+
         {isLoadingSummary ? (
-          <div className="space-y-3 py-2 animate-pulse">
-            <div className="h-4 bg-white/[0.08] rounded-md w-3/4" />
-            <div className="h-4 bg-white/[0.06] rounded-md w-full" />
-            <div className="h-4 bg-white/[0.06] rounded-md w-5/6" />
-            <div className="h-4 bg-white/[0.04] rounded-md w-2/3" />
+          <div className="space-y-3 py-2" aria-label="Generating summary">
+            <div className="h-5 skeleton-bar rounded-[10px] w-3/4" />
+            <div className="h-5 skeleton-bar rounded-[10px] w-full" />
+            <div className="h-5 skeleton-bar rounded-[10px] w-5/6" />
+            <div className="h-5 skeleton-bar rounded-[10px] w-2/3" />
           </div>
         ) : summary ? (
           <MarkdownRenderer content={summary} onSeek={onSeek} />
         ) : (
-          <div className="flex flex-col items-center justify-center py-8 text-center gap-3">
-            <p className="text-sm text-zinc-400">Generate a concise AI summary of this video's key insights.</p>
-            <button
-              onClick={onGenerateSummary}
-              className="px-4 py-2 rounded-full bg-white text-black font-medium text-xs hover:bg-zinc-200 active:scale-95 transition-all shadow-md shadow-white/10"
-            >
+          <div className="flex flex-col items-center justify-center py-8 text-center gap-4">
+            <p className="text-[18px] leading-[1.6] text-muted max-w-md">
+              Generate a concise AI summary of this video's key insights.
+            </p>
+            <StickerButton variant="primary" onClick={() => onGenerateSummary(false)}>
               Generate Summary
-            </button>
+            </StickerButton>
           </div>
         )}
-      </div>
+      </StickerCard>
     </div>
   )
 }

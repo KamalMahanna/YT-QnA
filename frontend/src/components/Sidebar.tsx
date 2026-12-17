@@ -11,17 +11,22 @@ import {
   History,
 } from 'lucide-react'
 
+import type { Navigate } from '../navigation'
+import type { StudioTab } from '../types'
+
 interface SidebarProps {
+  navigate: Navigate
   isCollapsed: boolean
   setIsCollapsed: (val: boolean) => void
-  activeTab: 'timeline' | 'chat' | 'summary'
-  setActiveTab: (tab: 'timeline' | 'chat' | 'summary') => void
+  activeTab: StudioTab | null
+  setActiveTab: (tab: StudioTab) => void
   videoId: string | null
   recentVideos: string[]
   onSelectVideo: (videoId: string) => void
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
+  navigate,
   isCollapsed,
   setIsCollapsed,
   activeTab,
@@ -30,13 +35,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   recentVideos,
   onSelectVideo,
 }) => {
-  const scrollTo = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
-  }
-
-  const handleSelectTab = (tab: 'timeline' | 'chat' | 'summary') => {
+  const handleSelectTab = (tab: StudioTab) => {
     setActiveTab(tab)
-    scrollTo('studio-workspace')
+    navigate('/studio')
   }
 
   const itemBase =
@@ -62,7 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         aria-label="Studio Sidebar"
         className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col justify-between bg-cream text-ink border-r-[3px] border-ink transition-[width,transform] duration-200 ease-out motion-reduce:transition-none ${
           isCollapsed
-            ? '-translate-x-full md:translate-x-0 md:w-16'
+            ? 'max-md:invisible -translate-x-full md:translate-x-0 md:w-16'
             : 'w-64 translate-x-0'
         }`}
       >
@@ -72,7 +73,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {!isCollapsed ? (
               <button
                 type="button"
-                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                onClick={() => navigate('/')}
                 className="flex flex-col items-start text-left cursor-pointer"
               >
                 <span className="font-display text-[22px] leading-none text-ink">
@@ -117,7 +118,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             <button
               type="button"
-              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              onClick={() => navigate('/')}
               className={`${itemBase} ${inactiveItem} ${isCollapsed ? 'justify-center px-2' : ''}`}
               title="Overview"
             >
@@ -127,7 +128,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             <button
               type="button"
-              onClick={() => scrollTo('storyline')}
+              onClick={() => navigate('/#architecture')}
               className={`${itemBase} ${inactiveItem} ${isCollapsed ? 'justify-center px-2' : ''}`}
               title="Architecture"
             >
@@ -137,7 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             <button
               type="button"
-              onClick={() => scrollTo('studio-workspace')}
+              onClick={() => navigate('/studio')}
               className={`${itemBase} ${inactiveItem} ${isCollapsed ? 'justify-center px-2' : ''}`}
               title="Studio Workspace"
             >
@@ -198,14 +199,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 Recent Sessions
               </span>
               <div className="space-y-1 max-h-40 overflow-y-auto">
-                {recentVideos.slice(0, 4).map((vid) => (
+                {recentVideos.map((vid) => (
                   <button
                     key={vid}
                     type="button"
-                    onClick={() => {
-                      onSelectVideo(vid)
-                      scrollTo('studio-workspace')
-                    }}
+                    onClick={() => onSelectVideo(vid)}
                     className={`w-full flex items-center gap-2 px-3 py-2 rounded-[14px] text-[14px] font-extrabold tabular-nums text-left truncate border-[3px] transition-colors cursor-pointer ${
                       videoId === vid
                         ? 'bg-ink text-cream border-ink'

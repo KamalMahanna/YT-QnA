@@ -2,11 +2,7 @@ import React from 'react'
 import { Play, Volume2 } from 'lucide-react'
 import { Section, StickerButton, StickerCard, StickerLabel } from './StickerPrimitives'
 
-export const StorylineSection: React.FC = () => {
-  const scrollToStudio = () => {
-    document.getElementById('studio-workspace')?.scrollIntoView({ behavior: 'smooth' })
-  }
-
+export const StorylineSection: React.FC<{ openStudio: () => void }> = ({ openStudio }) => {
   return (
     <>
       {/* Cream Band: The 4-Act Storyline */}
@@ -216,7 +212,7 @@ export const StorylineSection: React.FC = () => {
               </p>
             </div>
 
-            <StickerButton variant="primary" onClick={scrollToStudio} className="self-start md:self-auto">
+            <StickerButton variant="primary" onClick={openStudio} className="self-start md:self-auto">
               Launch Studio
             </StickerButton>
           </div>
@@ -273,9 +269,9 @@ export const StorylineSection: React.FC = () => {
             Ready to experience your video?
           </h2>
           <p className="text-[18px] leading-[1.6] text-cream max-w-xl">
-            Scroll down into the Studio workspace below or paste a YouTube URL to begin neural analysis.
+            Open Studio to add YouTube links, switch between videos and ask questions about each one.
           </p>
-          <StickerButton variant="primary" onClick={scrollToStudio}>
+          <StickerButton variant="primary" onClick={openStudio}>
             Open Interactive Studio
           </StickerButton>
         </div>

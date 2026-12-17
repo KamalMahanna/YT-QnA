@@ -51,11 +51,13 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
     if (!isAutoFollow || activeBeatIndex < 0) return
 
     const activeEl = beatElementsRef.current.get(activeBeatIndex)
-    if (activeEl && containerRef.current) {
-      activeEl.scrollIntoView({
-        behavior: 'smooth',
-        block: 'nearest',
-      })
+    const container = containerRef.current
+    if (!activeEl || !container) return
+    // Keep auto-follow inside the transcript when a new video loads.
+    const top = activeEl.offsetTop
+    const bottom = top + activeEl.offsetHeight
+    if (top < container.scrollTop || bottom > container.scrollTop + container.clientHeight) {
+      container.scrollTo({ top: Math.max(0, top - 16), behavior: 'smooth' })
     }
   }, [activeBeatIndex, isAutoFollow])
 

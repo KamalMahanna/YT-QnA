@@ -1,11 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Trash2, Bot } from 'lucide-react'
+import { Trash2, Bot, Plus } from 'lucide-react'
+import { videoRequest } from '../videos'
 import type { ChatMessage } from '../types'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { StickerButton, StickerCard, StickerLabel } from './StickerPrimitives'
 
 interface ChatViewProps {
   messages: ChatMessage[]
+  onAddVideos: (links?: string) => void
   onSendMessage: (text: string) => void
   isStreaming: boolean
   streamingTokens: string
@@ -16,6 +18,7 @@ interface ChatViewProps {
 
 export const ChatView: React.FC<ChatViewProps> = ({
   messages,
+  onAddVideos,
   onSendMessage,
   isStreaming,
   streamingTokens,
@@ -24,16 +27,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onClearHistory,
 }) => {
   const [input, setInput] = useState('')
-  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const messagesRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const container = messagesRef.current
+    if (container) container.scrollTop = container.scrollHeight
   }, [messages, streamingTokens])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (input.trim() && !isStreaming) {
-      onSendMessage(input.trim())
+      const links = videoRequest(input.trim())
+      if (links !== null) onAddVideos(links)
+      else onSendMessage(input.trim())
       setInput('')
     }
   }
@@ -45,14 +51,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div className="flex items-center gap-2.5">
           <Bot className="w-5 h-5 text-ink" aria-hidden="true" />
           <span className="text-[18px] font-extrabold text-ink tracking-tight">
-            Video Knowledge Chat
+            Video chat
           </span>
         </div>
+        <StickerButton size="sm" variant="sesame" onClick={() => onAddVideos()} className="ml-auto mr-2">
+          <Plus size={16} aria-hidden="true" />
+          Add video
+        </StickerButton>
         {messages.length > 0 && (
           <StickerButton
             size="sm"
             variant="primary"
             onClick={onClearHistory}
+            disabled={isStreaming}
             title="Clear conversation"
           >
             <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -62,7 +73,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       </div>
 
       {/* Messages Scroll Area */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-cream">
+      <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-cream">
         {messages.length === 0 && !isStreaming && (
           <div className="h-full flex flex-col items-center justify-center text-center p-4 sm:p-6 gap-4">
             <StickerLabel shadow={false}>Grounded RAG</StickerLabel>
@@ -70,7 +81,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               Ask anything about this video
             </p>
             <p className="text-[16px] leading-[1.6] text-muted max-w-md">
-              Every answer is verified against exact timestamps from the video transcript.
+              Ask about the selected video or paste YouTube links to add more videos.
             </p>
 
             <div className="flex flex-wrap gap-2.5 justify-center mt-2 max-w-lg">
@@ -147,8 +158,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           </div>
         )}
-
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Bottom Attached Input Bar */}
@@ -162,6 +171,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onPaste={event => {
+              const text = event.clipboardData.getData('text')
+              if (!input && text.includes('\n')) {
+                event.preventDefault()
+                setInput(text.replace(/\s+/g, ' ').trim())
+              }
+            }}
             disabled={isStreaming}
             placeholder={isStreaming ? 'Gemini is thinking...' : 'Ask a question about this video...'}
             className="flex-1 min-w-0 bg-transparent text-[18px] text-ink placeholder:text-muted px-4 py-3 rounded-l-[11px]"

@@ -53,7 +53,7 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
   }
 
   useEffect(() => {
-    if (!window.YT) {
+    if (!window.YT && !document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
       const tag = document.createElement('script')
       tag.src = 'https://www.youtube.com/iframe_api'
       const firstScriptTag = document.getElementsByTagName('script')[0]
@@ -68,12 +68,18 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
       if (playerRef.current) {
         try {
           playerRef.current.destroy()
+          playerRef.current = null
         } catch {
           // ignore
         }
       }
 
-      playerRef.current = new window.YT.Player(containerRef.current, {
+      // YouTube replaces its target element. Keep React's container stable across remounts.
+      const target = document.createElement('div')
+      containerRef.current.replaceChildren(target)
+      playerRef.current = new window.YT.Player(target, {
+        width: '100%',
+        height: '100%',
         videoId: videoId,
         playerVars: {
           autoplay: 0,
@@ -112,10 +118,12 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
     }
 
     return () => {
+      if (window.onYouTubeIframeAPIReady === initPlayer) window.onYouTubeIframeAPIReady = () => {}
       stopTimePolling()
       if (playerRef.current && playerRef.current.destroy) {
         try {
           playerRef.current.destroy()
+          playerRef.current = null
         } catch {
           // ignore
         }

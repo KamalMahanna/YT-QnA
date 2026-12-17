@@ -2,7 +2,11 @@ import React, { useState, useEffect } from 'react'
 import { PanelLeft, CheckCircle2, Clock, AlertTriangle, Menu, X } from 'lucide-react'
 import { StickerButton, StickerLabel } from './StickerPrimitives'
 
+import type { Navigate } from '../navigation'
+
 interface NavbarProps {
+  navigate: Navigate
+  inStudio: boolean
   backendStatus: 'connected' | 'waking' | 'error'
   onToggleSidebar?: () => void
   onAnalyzeAction: () => void
@@ -37,6 +41,8 @@ const StatusSticker: React.FC<{ backendStatus: 'connected' | 'waking' | 'error' 
 
 export const Navbar: React.FC<NavbarProps> = ({
   backendStatus,
+  navigate,
+  inStudio,
   onToggleSidebar,
   onAnalyzeAction,
 }) => {
@@ -51,9 +57,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [mobileMenuOpen])
 
-  const scrollTo = (id: string) => {
+  const go: Navigate = destination => {
     setMobileMenuOpen(false)
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
+    navigate(destination)
   }
 
   return (
@@ -69,7 +75,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onToggleSidebar}
                 aria-label="Toggle Sidebar"
                 title="Toggle Sidebar"
-                className="hidden md:inline-flex px-3 py-2.5"
+                className="max-md:hidden! px-3 py-2.5"
               >
                 <PanelLeft className="w-4 h-4" aria-hidden="true" />
               </StickerButton>
@@ -77,31 +83,32 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             <button
               type="button"
-              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-              className="font-display text-[30px] leading-none text-ink tracking-tight cursor-pointer text-left"
+              onClick={() => go('/')}
+              className="font-display text-[24px] sm:text-[30px] leading-none text-ink tracking-tight cursor-pointer text-left"
             >
               YouTube QnA
             </button>
 
-            <nav aria-label="Primary" className="hidden md:flex items-center gap-6">
+            <nav aria-label="Primary" className="hidden xl:flex items-center gap-6">
               <button
                 type="button"
-                onClick={() => scrollTo('storyline')}
-                className="font-sans font-extrabold text-[16px] text-ink hover:underline decoration-[3px] underline-offset-4 cursor-pointer"
+                onClick={() => go('/#storyline')}
+                className="font-sans font-extrabold text-[16px] text-ink aria-[current=page]:underline hover:underline decoration-[3px] underline-offset-4 cursor-pointer"
               >
                 Storyline
               </button>
               <button
                 type="button"
-                onClick={() => scrollTo('architecture')}
-                className="font-sans font-extrabold text-[16px] text-ink hover:underline decoration-[3px] underline-offset-4 cursor-pointer"
+                onClick={() => go('/#architecture')}
+                className="font-sans font-extrabold text-[16px] text-ink aria-[current=page]:underline hover:underline decoration-[3px] underline-offset-4 cursor-pointer"
               >
                 Architecture
               </button>
               <button
                 type="button"
-                onClick={() => scrollTo('studio-workspace')}
-                className="font-sans font-extrabold text-[16px] text-ink hover:underline decoration-[3px] underline-offset-4 cursor-pointer"
+                aria-current={inStudio ? 'page' : undefined}
+                onClick={() => go('/studio')}
+                className="font-sans font-extrabold text-[16px] text-ink aria-[current=page]:underline hover:underline decoration-[3px] underline-offset-4 cursor-pointer"
               >
                 Studio
               </button>
@@ -109,14 +116,19 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Right: Desktop Status + Primary Sticker CTA; Mobile Menu Button */}
-          <div className="hidden md:flex items-center gap-4">
+          <div className="hidden xl:flex items-center gap-4">
             <StatusSticker backendStatus={backendStatus} />
             <StickerButton variant="primary" onClick={onAnalyzeAction}>
-              Analyze Video
+              {inStudio ? 'Add videos' : 'Analyze videos'}
             </StickerButton>
           </div>
 
-          <div className="flex md:hidden items-center gap-2">
+          <div className="flex xl:hidden items-center gap-2 shrink-0">
+            {inStudio && (
+              <StickerButton size="sm" variant="sesame" onClick={onAnalyzeAction}>
+                Add videos
+              </StickerButton>
+            )}
             <StickerButton
               size="sm"
               variant="primary"
@@ -125,7 +137,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               aria-label="Open navigation menu"
             >
               <Menu className="w-4 h-4" aria-hidden="true" />
-              <span>Menu</span>
+              <span className="hidden sm:inline">Menu</span>
             </StickerButton>
           </div>
         </div>
@@ -137,10 +149,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Navigation Menu"
-          className="fixed inset-0 z-50 bg-paper text-ink flex flex-col justify-between p-6 md:hidden overflow-y-auto"
+          className="fixed inset-0 z-50 bg-paper text-ink flex flex-col justify-between p-6 xl:hidden overflow-y-auto"
         >
           <div className="flex items-center justify-between gap-4">
-            <span className="font-display text-[30px] leading-none text-ink">
+            <span className="font-display text-[24px] sm:text-[30px] leading-none text-ink">
               YouTube QnA
             </span>
             <StickerButton
@@ -157,32 +169,30 @@ export const Navbar: React.FC<NavbarProps> = ({
           <nav aria-label="Mobile Navigation" className="flex flex-col items-start gap-5 my-8">
             <button
               type="button"
-              onClick={() => {
-                setMobileMenuOpen(false)
-                window.scrollTo({ top: 0, behavior: 'smooth' })
-              }}
-              className="font-display text-[44px] leading-[1.05] text-ink text-left cursor-pointer"
+              onClick={() => go('/')}
+              className="font-display text-[clamp(32px,9vw,44px)] leading-[1.05] text-ink text-left cursor-pointer"
             >
               Overview
             </button>
             <button
               type="button"
-              onClick={() => scrollTo('storyline')}
-              className="font-display text-[44px] leading-[1.05] text-ink text-left cursor-pointer"
+              onClick={() => go('/#storyline')}
+              className="font-display text-[clamp(32px,9vw,44px)] leading-[1.05] text-ink text-left cursor-pointer"
             >
               Storyline
             </button>
             <button
               type="button"
-              onClick={() => scrollTo('architecture')}
-              className="font-display text-[44px] leading-[1.05] text-ink text-left cursor-pointer"
+              onClick={() => go('/#architecture')}
+              className="font-display text-[clamp(32px,9vw,44px)] leading-[1.05] text-ink text-left cursor-pointer"
             >
               Architecture
             </button>
             <button
               type="button"
-              onClick={() => scrollTo('studio-workspace')}
-              className="font-display text-[44px] leading-[1.05] text-ink text-left cursor-pointer"
+              aria-current={inStudio ? 'page' : undefined}
+              onClick={() => go('/studio')}
+              className="font-display text-[clamp(32px,9vw,44px)] leading-[1.05] text-ink text-left cursor-pointer"
             >
               Studio
             </button>
@@ -193,7 +203,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   setMobileMenuOpen(false)
                   onToggleSidebar()
                 }}
-                className="font-display text-[44px] leading-[1.05] text-ink text-left cursor-pointer"
+                className="font-display text-[clamp(32px,9vw,44px)] leading-[1.05] text-ink text-left cursor-pointer"
               >
                 Sessions
               </button>
@@ -215,7 +225,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onAnalyzeAction()
               }}
             >
-              Analyze Video
+              {inStudio ? 'Add videos' : 'Analyze videos'}
             </StickerButton>
           </div>
         </div>

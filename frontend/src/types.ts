@@ -28,3 +28,5 @@ export interface TimelineBeat {
   timestamp: string
   text: string
 }
+
+export type StudioTab = 'timeline' | 'chat' | 'summary'

@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { enqueue, parseVideos, processVideo, videoRequest } from '../src/videos.ts'
+
+const first = 'zjkBMFhNj_g'
+const second = 'HeQX2HjkcNo'
+const watch = `https://www.youtube.com/watch?v=${first}`
+const short = `https://youtu.be/${second}`
+
+test('different links to the same video produce one job in input order', () => {
+  const input = `${watch}&t=9, ${short}?si=abc
+    youtube.com/shorts/${first} https://m.youtube.com/embed/${second}
+    https://www.youtube.com/live/${first} ${second}`
+  assert.deepEqual(parseVideos(input), { ids: [first, second], invalid: [] })
+})
+
+test('invalid entries do not block valid videos', () => {
+  const invalid = ['bad', 'https://example.com/watch?v=' + first, watch + 'xyz']
+  assert.deepEqual(parseVideos([short, ...invalid].join(' ')), { ids: [second], invalid })
+})
+
+test('adding a batch keeps existing jobs, retries failures and deduplicates', () => {
+  const ready = { id: first, status: 'ready' }
+  const failed = { id: second, status: 'failed', error: 'unavailable' }
+  const jobs = enqueue([ready, failed], [first, second, second], false)
+  assert.deepEqual(jobs, [ready, { id: second, status: 'queued', force: false }])
+  const running = { id: second, status: 'processing' }
+  assert.deepEqual(enqueue([ready, running], [first, second], true), [
+    { id: first, status: 'queued', force: true }, running,
+  ])
+})
+
+test('chat accepts links and add requests without intercepting ordinary questions', () => {
+  assert.equal(videoRequest(`${watch} ${short}`), `${watch} ${short}`)
+  assert.equal(videoRequest(`Please add these videos: ${watch}, ${short}.`), `${watch}\n${short}`)
+  assert.equal(videoRequest('Can I add another YouTube video?'), '')
+  assert.equal(videoRequest('Add more details about this video'), null)
+  assert.equal(videoRequest(`Why does the speaker mention ${watch}?`), null)
+})
+
+test('a 202 polls only the corresponding video until it is ready', async t => {
+  const controller = new AbortController()
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.signal, controller.signal)
+    if (url.endsWith('/process')) {
+      assert.deepEqual(JSON.parse(options.body), { url: watch, force: true })
+      return Response.json({ video_id: first, status: 'processing' }, { status: 202 })
+    }
+    assert.equal(url, '/api/video/status/' + first)
+    return Response.json({ video_id: first, status: 'ready', chunk_count: 4 })
+  })
+  const result = await processVideo({ id: first, force: true }, controller.signal)
+  assert.deepEqual(result, { id: first, status: 'ready', chunk_count: 4 })
+  assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('one failed video leaves the other result intact', async t => {
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    if (JSON.parse(options.body).url === watch) return Response.json({ status: 'ready', video_id: first })
+    return Response.json({ status: 'failed', error: 'Captions unavailable' }, { status: 500 })
+  })
+  const [ok, failed] = await Promise.allSettled([first, second].map(id =>
+    processVideo({ id }, new AbortController().signal)
+  ))
+  assert.equal(ok.value.id, first)
+  assert.equal(failed.reason.message, 'Captions unavailable')
+})

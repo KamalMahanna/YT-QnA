@@ -1,15 +1,13 @@
 import React from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { X, Play, Clock, MessageSquare } from 'lucide-react'
+import { Play, Clock, MessageSquare } from 'lucide-react'
 import { StickerButton, StickerCard, StickerLabel } from './StickerPrimitives'
 
+import { VideoInput, type VideoInputProps } from './VideoInput'
+
 interface HeroSectionProps {
-  url: string
-  setUrl: (url: string) => void
-  onProcess: (force: boolean) => void
-  isProcessing: boolean
-  forceReindex: boolean
-  setForceReindex: (val: boolean) => void
+  input: VideoInputProps
+  openStudio: () => void
 }
 
 const SAMPLE_VIDEOS = [
@@ -27,47 +25,11 @@ const SAMPLE_VIDEOS = [
   },
 ]
 
-export const HeroSection: React.FC<HeroSectionProps> = ({
-  url,
-  setUrl,
-  onProcess,
-  isProcessing,
-  forceReindex,
-  setForceReindex,
-}) => {
+export const HeroSection: React.FC<HeroSectionProps> = ({ input, openStudio }) => {
   const shouldReduce = useReducedMotion()
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (url.trim() && !isProcessing) {
-      onProcess(forceReindex)
-      document.getElementById('studio-workspace')?.scrollIntoView({ behavior: 'smooth' })
-    }
-  }
-
-  const handleSelectSample = (sampleUrl: string) => {
-    setUrl(sampleUrl)
-    onProcess(false)
-    document.getElementById('studio-workspace')?.scrollIntoView({ behavior: 'smooth' })
-  }
 
   const scrollToStoryline = () => {
     document.getElementById('storyline')?.scrollIntoView({ behavior: 'smooth' })
-  }
-
-  const scrollToStudio = () => {
-    document.getElementById('studio-workspace')?.scrollIntoView({ behavior: 'smooth' })
-  }
-
-  const handlePaste = async () => {
-    try {
-      const text = await navigator.clipboard.readText()
-      if (text) {
-        setUrl(text.trim())
-      }
-    } catch {
-      // Clipboard permissions denied, ignore silently
-    }
   }
 
   return (
@@ -98,7 +60,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           <div className="flex flex-col md:flex-row items-stretch md:items-center justify-center gap-4 w-full md:w-auto">
             <StickerButton
               variant="primary"
-              onClick={scrollToStudio}
+              onClick={openStudio}
               className="w-full md:w-auto"
             >
               Open Studio
@@ -113,60 +75,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           </div>
         </div>
 
-        {/* Cream URL Input Bar with Attached Submit Button */}
+        {/* Video links */}
         <div className="w-full max-w-2xl mx-auto space-y-4">
-          <form
-            onSubmit={handleSubmit}
-            className="flex flex-col sm:flex-row items-stretch bg-cream border-[3px] border-ink rounded-[14px] shadow-[4px_4px_0_#2B1608]"
-          >
-            <div className="flex-1 flex items-center min-w-0 px-3 py-1.5">
-              <label htmlFor="hero-url-input" className="sr-only">
-                YouTube video URL
-              </label>
-              <input
-                id="hero-url-input"
-                type="text"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="Paste any YouTube video link..."
-                className="flex-1 min-w-0 bg-transparent text-[18px] text-ink placeholder:text-muted px-2 py-2 rounded-[10px]"
-              />
+          <VideoInput {...input} />
 
-              {url ? (
-                <button
-                  type="button"
-                  onClick={() => setUrl('')}
-                  className="p-2 rounded-[14px] border-[3px] border-ink bg-sesame text-ink hover:bg-paper transition-colors cursor-pointer shrink-0"
-                  title="Clear input"
-                  aria-label="Clear URL input"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handlePaste}
-                  className="px-3 py-2 rounded-[14px] border-[3px] border-ink bg-sesame text-ink text-[14px] font-extrabold uppercase tracking-[0.06em] hover:bg-paper transition-colors cursor-pointer shrink-0"
-                >
-                  Paste
-                </button>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={!url.trim() || isProcessing}
-              className={`px-[28px] py-[16px] text-[18px] leading-none font-sans font-extrabold border-t-[3px] sm:border-t-0 sm:border-l-[3px] border-ink rounded-b-[11px] sm:rounded-bl-none sm:rounded-r-[11px] transition-colors shrink-0 ${
-                url.trim() && !isProcessing
-                  ? 'bg-ink text-cream hover:bg-muted cursor-pointer'
-                  : 'bg-cream text-muted cursor-not-allowed'
-              }`}
-            >
-              {isProcessing ? 'Indexing...' : 'Analyze'}
-            </button>
-          </form>
-
-          {/* Curated Samples & Re-index Option */}
+          {/* Curated Samples */}
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
             <span className="text-[14px] font-extrabold uppercase tracking-[0.06em] text-ink">
               Try a lecture:
@@ -176,22 +89,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 key={sample.url}
                 size="sm"
                 variant="sesame"
-                onClick={() => handleSelectSample(sample.url)}
-                disabled={isProcessing}
+                onClick={() => input.onSubmit(sample.url, false)}
               >
                 {sample.name}
               </StickerButton>
             ))}
-
-            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-[14px] border-[3px] border-ink bg-cream text-ink text-[14px] font-extrabold uppercase tracking-[0.06em] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={forceReindex}
-                onChange={(e) => setForceReindex(e.target.checked)}
-                className="w-4 h-4 accent-[#2B1608] cursor-pointer"
-              />
-              <span>Re-index</span>
-            </label>
           </div>
         </div>
 
@@ -202,7 +104,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             rotate={-6}
             slapDelay={0.30}
             hoverStraighten
-            onClick={scrollToStudio}
+            onClick={openStudio}
             className="w-[70%] md:w-[31%] p-[6px] z-10 cursor-pointer text-left"
           >
             <div className="rounded-[14px] border-[3px] border-ink bg-cream p-4 space-y-3">
@@ -233,7 +135,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             rotate={3}
             slapDelay={0.38}
             hoverStraighten
-            onClick={scrollToStudio}
+            onClick={openStudio}
             className="w-[70%] md:w-[38%] -mt-4 md:mt-0 md:-mx-4 p-[6px] z-20 cursor-pointer text-left"
           >
             <div className="rounded-[14px] border-[3px] border-ink bg-cream p-5 space-y-3">
@@ -267,7 +169,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             rotate={-2}
             slapDelay={0.46}
             hoverStraighten
-            onClick={scrollToStudio}
+            onClick={openStudio}
             className="w-[70%] md:w-[31%] -mt-4 md:mt-0 p-[6px] z-10 cursor-pointer text-left"
           >
             <div className="rounded-[14px] border-[3px] border-ink bg-cream p-4 space-y-3">

@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_RETRY_DELAY_SECONDS = 35.0
 DEFAULT_MAX_RETRIES = 3
+STREAM_BATCH_CHARS = 80
 
 
 class GeminiServiceError(Exception):
@@ -285,19 +286,31 @@ Context:
             try:
                 stream = await asyncio.to_thread(
                     client.models.generate_content_stream,
-                    model="gemini-2.5-flash",
+                    model="gemini-3.5-flash-lite",
                     contents=contents,
                     config=types.GenerateContentConfig(
                         system_instruction=system_instruction,
                     ),
                 )
 
+                batch_buffer: list[str] = []
+                batch_chars = 0
                 for response_chunk in stream:
                     token = response_chunk.text or ""
-                    if token:
+                    if not token:
+                        continue
+                    accumulated_tokens.append(token)
+                    batch_buffer.append(token)
+                    batch_chars += len(token)
+                    if batch_chars >= STREAM_BATCH_CHARS:
                         emitted_any_token = True
-                        accumulated_tokens.append(token)
-                        yield f"data: {json.dumps({'type': 'token', 'token': token})}\n\n"
+                        yield f"data: {json.dumps({'type': 'token', 'token': ''.join(batch_buffer)})}\n\n"
+                        batch_buffer.clear()
+                        batch_chars = 0
+
+                if batch_buffer:
+                    emitted_any_token = True
+                    yield f"data: {json.dumps({'type': 'token', 'token': ''.join(batch_buffer)})}\n\n"
 
                 full_answer = "".join(accumulated_tokens)
                 if not history and query_vector and full_answer.strip():

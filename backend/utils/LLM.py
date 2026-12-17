@@ -79,7 +79,7 @@ class GeminiLLM:
         system_instruction: str,
         history: list[dict[str, Any]],
         query: str,
-        model_name: str = "gemini-2.5-flash",
+        model_name: str = "gemini-3.5-flash-lite",
     ) -> str:
         """Generate conversational text response with given instructions and history."""
         logger.debug("Generating response using %s (query length: %d chars)", model_name, len(query))

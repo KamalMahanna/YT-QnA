@@ -245,6 +245,33 @@ class TestChatService(unittest.IsolatedAsyncioTestCase):
         mock_sum_cls.assert_any_call("user_key_123")
         mock_llm_cls.assert_any_call("user_key_123")
 
+    @patch("api.chat_service.genai.Client")
+    @patch("api.chat_service.GeminiLLM")
+    @patch("api.chat_service.Summarizer")
+    async def test_stream_rag_answer_batches_tokens_and_uses_flash_lite(
+        self, mock_sum_cls, mock_llm_cls, mock_genai_client_cls
+    ):
+        mock_client = MagicMock()
+        mock_genai_client_cls.return_value = mock_client
+        # 10 chunks of 20 chars (200 chars total) should be batched into fewer than 10 SSE events
+        mock_client.models.generate_content_stream.return_value = [
+            MagicMock(text=f"chunk-{i:02d}-12345678901") for i in range(10)
+        ]
+        self.mock_store.retrieve_documents.return_value = [{"start": 10, "text": "Snippet"}]
+
+        service = ChatService(gemini_api_key="fake_key", store=self.mock_store)
+        events = [e async for e in service.stream_rag_answer("Batch test", "v123", history=[{"role": "user", "text": "hi"}])]
+
+        call_kwargs = mock_client.models.generate_content_stream.call_args.kwargs
+        self.assertEqual(call_kwargs["model"], "gemini-3.5-flash-lite")
+
+        token_events = [json.loads(e[6:])["token"] for e in events if json.loads(e[6:])["type"] == "token"]
+        self.assertLess(len(token_events), 10)
+        self.assertEqual(
+            "".join(token_events),
+            "".join(f"chunk-{i:02d}-12345678901" for i in range(10)),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,12 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import type { TimelineBeat } from '../types'
-import { Search, X, Play, Compass, Crosshair } from 'lucide-react'
-import { StickerButton, StickerCard, StickerLabel } from './StickerPrimitives'
+import { Search, X, Play, Crosshair } from 'lucide-react'
 
 interface TimelineStreamProps {
   timeline: TimelineBeat[]
   currentTime: number
-  isPlaying?: boolean
   onSeek: (seconds: number) => void
   isLoading: boolean
 }
@@ -14,7 +12,6 @@ interface TimelineStreamProps {
 export const TimelineStream: React.FC<TimelineStreamProps> = ({
   timeline,
   currentTime,
-  isPlaying = false,
   onSeek,
   isLoading,
 }) => {
@@ -48,7 +45,7 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
   }, [timeline, searchQuery])
 
   useEffect(() => {
-    if (!isAutoFollow || activeBeatIndex < 0) return
+    if (!isAutoFollow || activeBeatIndex < 0 || searchQuery) return
 
     const activeEl = beatElementsRef.current.get(activeBeatIndex)
     const container = containerRef.current
@@ -59,24 +56,11 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
     if (top < container.scrollTop || bottom > container.scrollTop + container.clientHeight) {
       container.scrollTo({ top: Math.max(0, top - 16), behavior: 'smooth' })
     }
-  }, [activeBeatIndex, isAutoFollow])
+  }, [activeBeatIndex, isAutoFollow, searchQuery])
 
   const handleUserScroll = () => {
     if (isAutoFollow) {
       setIsAutoFollow(false)
-    }
-  }
-
-  const handleRecenter = () => {
-    setIsAutoFollow(true)
-    if (activeBeatIndex >= 0) {
-      const activeEl = beatElementsRef.current.get(activeBeatIndex)
-      if (activeEl) {
-        activeEl.scrollIntoView({
-          behavior: 'smooth',
-          block: 'center',
-        })
-      }
     }
   }
 
@@ -102,11 +86,11 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
   }
 
   return (
-    <StickerCard className="flex flex-col h-[650px] overflow-hidden relative">
+    <div className="flex flex-col h-full overflow-hidden">
       {/* Sticky Top Control Toolbar */}
       <div className="p-3 sm:p-4 border-b-[3px] border-ink bg-cream flex flex-wrap items-center justify-between gap-3 z-10">
         {/* Search input */}
-        <div className="relative flex-1 min-w-[200px] flex items-center bg-cream border-[3px] border-ink rounded-[14px]">
+        <div className="relative flex-1 min-w-[130px] flex items-center bg-cream border-[3px] border-ink rounded-[14px]">
           <Search
             className="w-4 h-4 ml-3 text-ink shrink-0 pointer-events-none"
             aria-hidden="true"
@@ -119,8 +103,8 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search dialogue & timestamps..."
-            className="w-full px-2.5 py-2 bg-transparent text-[16px] text-ink placeholder:text-muted"
+            placeholder="Search transcript"
+            className="w-full min-w-0 px-2.5 py-2 bg-transparent text-[16px] text-ink placeholder:text-muted"
           />
           {searchQuery && (
             <button
@@ -134,35 +118,21 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
           )}
         </div>
 
-        {/* Status / Auto-scroll toggle controls */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {isPlaying && (
-            <StickerLabel tone="sesame" shadow={false}>
-              <Play className="w-3.5 h-3.5 fill-ink" aria-hidden="true" />
-              <span>Playing</span>
-            </StickerLabel>
-          )}
-
-          <span className="text-[14px] font-extrabold text-ink tabular-nums">
-            {filteredBeatsWithIndex.length} / {timeline.length} beats
+        {searchQuery ? (
+          <span className="text-sm font-bold tabular-nums" role="status">
+            {filteredBeatsWithIndex.length} matches
           </span>
-
-          <StickerButton
-            size="sm"
-            variant={isAutoFollow ? 'secondary' : 'primary'}
-            onClick={() => {
-              if (!isAutoFollow) {
-                handleRecenter()
-              } else {
-                setIsAutoFollow(false)
-              }
-            }}
-            title={isAutoFollow ? 'Click to pause auto-follow' : 'Click to resume playhead auto-follow'}
+        ) : (
+          <button
+            className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-bold rounded-lg hover:bg-sesame cursor-pointer aria-pressed:bg-ink aria-pressed:text-cream"
+            aria-pressed={isAutoFollow}
+            aria-label="Follow playback"
+            onClick={() => setIsAutoFollow(!isAutoFollow)}
+            title={isAutoFollow ? 'Pause auto-scroll' : 'Resume auto-scroll'}
           >
-            <Crosshair className="w-4 h-4" aria-hidden="true" />
-            <span>{isAutoFollow ? 'Auto-Sync' : 'Free Scroll'}</span>
-          </StickerButton>
-        </div>
+            <Crosshair size={16} aria-hidden="true" /> {isAutoFollow ? 'Following' : 'Follow'}
+          </button>
+        )}
       </div>
 
       {/* Loading Skeleton in Cream and Brown Tones */}
@@ -183,12 +153,11 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
       {/* Empty State */}
       {!isLoading && timeline.length === 0 && (
         <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
-          <StickerLabel shadow={false}>Transcript</StickerLabel>
           <p className="font-display text-[26px] leading-tight text-ink">
-            No transcript beats available
+            Transcript unavailable
           </p>
           <p className="text-[16px] leading-[1.6] text-muted max-w-sm">
-            Once video processing finishes, chronological dialogue timestamps will appear here for scroll-synchronized scrubbing.
+            Try opening the video again or re-indexing its transcript.
           </p>
         </div>
       )}
@@ -199,9 +168,6 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
           <p className="text-[18px] font-extrabold text-ink">
             No dialogue matching "{searchQuery}"
           </p>
-          <StickerButton size="sm" variant="sesame" onClick={() => setSearchQuery('')}>
-            Clear filter
-          </StickerButton>
         </div>
       )}
 
@@ -230,7 +196,7 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
                   }
                 }}
                 onClick={() => onSeek(beat.start)}
-                className={`group relative flex items-start gap-3.5 sm:gap-4 p-3.5 rounded-[14px] cursor-pointer transition-colors border-[3px] ${
+                className={`group relative flex flex-col sm:flex-row items-start gap-2 sm:gap-4 p-3 rounded-[14px] cursor-pointer transition-colors border-[3px] ${
                   isActive
                     ? 'bg-sesame border-ink shadow-[4px_4px_0_#2B1608]'
                     : 'bg-cream border-transparent hover:border-ink hover:bg-sesame'
@@ -266,7 +232,7 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
                 </div>
 
                 {/* Beat Text Segment */}
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-0 wrap-anywhere">
                   <p
                     className={`text-[16px] leading-[1.6] ${
                       isActive ? 'text-ink font-extrabold' : 'text-muted font-normal group-hover:text-ink'
@@ -281,15 +247,6 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
         </div>
       )}
 
-      {/* Detached Auto-Follow Floating Re-center Sticker */}
-      {!isAutoFollow && activeBeatIndex >= 0 && (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 pointer-events-auto">
-          <StickerButton size="sm" variant="secondary" onClick={handleRecenter}>
-            <Compass className="w-4 h-4" aria-hidden="true" />
-            <span>Re-center Playhead</span>
-          </StickerButton>
-        </div>
-      )}
-    </StickerCard>
+    </div>
   )
 }

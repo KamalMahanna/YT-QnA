@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from 'react'
-import { CircleAlert, Clock, LoaderCircle, Play, X } from 'lucide-react'
-import type { VideoJob } from '../videos'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ChevronDown, CircleAlert, Clock, LoaderCircle, Play, Plus, X } from 'lucide-react'
+import { samples, type VideoJob } from '../videos'
+import { StickerButton } from './StickerPrimitives'
 
 interface VideoListProps {
   jobs: VideoJob[]
@@ -8,91 +9,157 @@ interface VideoListProps {
   onSelect: (id: string) => void
   onRetry: (job: VideoJob) => void
   onRemove: (id: string) => void
+  onAdd: () => void
 }
 
-const statusText = { queued: 'Queued', processing: 'Indexing…', ready: 'Ready', failed: 'Failed' }
-const statusIcon = { queued: Clock, processing: LoaderCircle, ready: Play, failed: CircleAlert }
+function Thumbnail({ id }: { id: string }) {
+  return (
+    <span className="relative grid place-items-center w-16 sm:w-20 aspect-video shrink-0 rounded-lg overflow-hidden bg-sesame text-ink">
+      <Play size={16} fill="currentColor" aria-hidden="true" />
+      <img
+        alt=""
+        src={`https://i.ytimg.com/vi/${id}/mqdefault.jpg`}
+        onError={event => event.currentTarget.hidden = true}
+        className="absolute inset-0 w-full h-full object-cover"
+      />
+    </span>
+  )
+}
 
-export function VideoList({ jobs, activeId, onSelect, onRetry, onRemove }: VideoListProps) {
-  const ready = jobs.filter(job => job.status === 'ready').length
+function videoTitle(id: string) {
+  return localStorage.getItem(`yt_title_${id}`) || samples.find(sample => sample.id === id)?.title
+}
+
+export function RecentVideos({ ids, onSelect }: { ids: string[], onSelect: (id: string) => void }) {
+  return (
+    <section className="mt-8">
+      <h3 className="flex items-center gap-2 font-extrabold text-base">
+        <Clock size={17} aria-hidden="true" /> Recent videos
+      </h3>
+      <ul className="mt-2 max-h-64 overflow-y-auto">
+        {ids.map(id => (
+          <li key={id}>
+            <button
+              className="w-full flex items-center gap-3 p-2 text-left text-base font-bold hover:bg-sesame rounded-xl cursor-pointer"
+              onClick={() => onSelect(id)}
+            >
+              <Thumbnail id={id} /><span className="truncate">{videoTitle(id) || `youtu.be/${id}`}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+export function VideoList({ jobs, activeId, onSelect, onRetry, onRemove, onAdd }: VideoListProps) {
   const listRef = useRef<HTMLUListElement>(null)
   const selectedRef = useRef<HTMLLIElement>(null)
-  const previousCount = useRef(jobs.length)
+  const [expanded, setExpanded] = useState(false)
+  const ready = jobs.filter(job => job.status === 'ready').length
+  const failed = jobs.filter(job => job.status === 'failed')
+  const activeIndex = jobs.findIndex(job => job.id === activeId)
+  const status = failed.length ? `${failed.length} failed` : `${ready} of ${jobs.length} ready`
 
   useLayoutEffect(() => {
     const list = listRef.current
-    const selected = selectedRef.current
-    if (!list) return
-    if (jobs.length > previousCount.current) {
-      list.scrollTop = list.scrollHeight
-    } else if (selected) {
-      const top = selected.offsetTop - 4
-      const bottom = selected.offsetTop + selected.offsetHeight + 6
-      if (top < list.scrollTop) list.scrollTop = top
-      else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight
+    const target = selectedRef.current
+    if (!list || !target) return
+    const top = target.offsetTop
+    if (top < list.scrollTop || top + target.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = top - 4
     }
-    previousCount.current = jobs.length
-  }, [activeId, jobs.length])
+  }, [activeId, expanded])
 
   return (
-    <section aria-label="Studio videos" className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-extrabold text-xl">Your videos</h2>
-        <span role="status" className="text-sm font-bold">{ready} of {jobs.length} ready</span>
+    <section aria-label="Studio videos" className="order-2 min-w-0 lg:col-start-1 lg:row-start-2">
+      <div className="flex justify-between items-center gap-3">
+        <h2 className={`font-display text-[24px] sm:text-[28px] leading-tight ${activeId ? 'hidden lg:block' : ''}`}>
+          Videos <span role="status" className="font-sans font-bold text-sm align-middle">
+            {ready === jobs.length ? `(${jobs.length})` : `· ${status}`}
+          </span>
+        </h2>
+        {activeId && (
+          <button
+            aria-label={`Switch videos. Video ${activeIndex + 1} of ${jobs.length}. ${videoTitle(activeId) || activeId}`}
+            aria-controls="video-list"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+            className="lg:hidden flex items-center justify-between flex-1 min-w-0 gap-1 rounded-[14px] border-[3px] border-ink bg-cream px-3 py-2 text-left cursor-pointer"
+          >
+            <span className="min-w-0">
+              <span className="block text-xs font-bold" role="status">
+                {ready === jobs.length ? `Video ${activeIndex + 1} of ${jobs.length}` : status}
+              </span>
+              <span className="block text-sm font-extrabold truncate">{videoTitle(activeId) || activeId}</span>
+            </span>
+            <ChevronDown size={17} className={`shrink-0 ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+        )}
+        <StickerButton size="sm" variant="sesame" className="shrink-0" onClick={onAdd}>
+          <Plus size={17} aria-hidden="true" /> Add videos
+        </StickerButton>
       </div>
-      <ul ref={listRef} className="relative flex flex-wrap gap-3 max-h-60 overflow-y-auto p-1 pb-2">
+      <ul
+        id="video-list"
+        ref={listRef}
+        className={`relative gap-2 overflow-y-auto mt-3 pr-1 pb-1 max-h-80 lg:max-h-[clamp(200px,33dvh,440px)] ${
+          activeId && !expanded ? 'hidden lg:grid' : 'grid'
+        }`}
+      >
         {jobs.map((job, index) => {
           const selected = job.id === activeId
-          const Icon = statusIcon[job.status]
+          const name = job.title || videoTitle(job.id) || `Video ${index + 1} · ${job.id}`
           return (
             <li
               key={job.id}
               ref={selected ? selectedRef : null}
-              className={`flex items-center gap-2 rounded-[14px] border-[3px] border-ink pr-2 shadow-hard-sm w-full sm:w-auto ${
-                selected ? 'bg-ink text-cream' : 'bg-cream text-ink'
+              className={`min-w-0 flex items-center rounded-[14px] border-[3px] border-ink pr-1.5 ${
+                selected ? 'bg-ink text-cream' : 'bg-cream'
               }`}
             >
               <button
                 type="button"
+                title={name}
                 aria-pressed={selected}
                 disabled={job.status !== 'ready'}
-                onClick={() => onSelect(job.id)}
-                className="flex flex-1 items-center gap-3 text-left p-2 rounded-[10px] enabled:cursor-pointer enabled:hover:underline"
+                onClick={() => {
+                  onSelect(job.id)
+                  setExpanded(false)
+                }}
+                className="flex flex-1 min-w-0 gap-3 items-center text-left p-2 rounded-[10px] enabled:cursor-pointer enabled:hover:underline"
               >
-                <span className="relative flex items-center justify-center w-16 shrink-0 aspect-video bg-sesame text-ink rounded-lg overflow-hidden">
-                  <Icon size={18} className={job.status === 'processing' ? 'motion-safe:animate-spin' : ''} />
-                  {job.status === 'ready' && (
-                    <img
-                      alt=""
-                      src={`https://i.ytimg.com/vi/${job.id}/mqdefault.jpg`}
-                      onError={event => event.currentTarget.hidden = true}
-                      className="absolute inset-0 w-full h-full object-cover"
-                    />
-                  )}
-                </span>
-                <span className="text-sm font-extrabold">
-                  <span className="block">Video {index + 1} · {selected ? 'Selected' : statusText[job.status]}</span>
-                  <span className="font-mono text-xs">{job.id}</span>
+                <Thumbnail id={job.id} />
+                <span className="min-w-0 font-bold text-sm sm:text-base">
+                  <span className="block truncate">{name}</span>
+                  {job.status === 'processing' && <span className="flex items-center gap-1.5 text-sm"><LoaderCircle size={14} className="motion-safe:animate-spin" />Preparing transcript…</span>}
+                  {job.status === 'queued' && <span className="text-sm">Queued</span>}
+                  {job.status === 'failed' && <span className="flex items-center gap-1 text-sm"><CircleAlert size={14} />Failed</span>}
                 </span>
               </button>
+              {job.status === 'failed' && (
+                <button type="button" onClick={() => onRetry(job)} className="cursor-pointer text-sm font-extrabold underline p-2">
+                  Retry
+                </button>
+              )}
               <button
                 type="button"
-                aria-label={`Remove ${job.id} from Studio`}
+                aria-label={`Remove ${name} from Studio`}
                 title="Remove from Studio"
                 onClick={() => onRemove(job.id)}
                 className="p-2 rounded-lg cursor-pointer hover:bg-sesame hover:text-ink"
               >
-                <X size={16} />
+                <X size={17} />
               </button>
             </li>
           )
         })}
       </ul>
-      {jobs.filter(job => job.status === 'failed').map(job => (
-        <div key={job.id} role="alert" className="flex items-center justify-between gap-3 rounded-[14px] border-[3px] border-ink p-3 bg-sesame text-base">
-          <p className="wrap-anywhere"><strong>{job.id}</strong> · {job.error}</p>
-          <button type="button" onClick={() => onRetry(job)} className="cursor-pointer font-extrabold underline">Retry</button>
-        </div>
+      {failed.map(job => (
+        <p key={job.id} role="alert" className="mt-2 text-sm wrap-anywhere">
+          <strong>{videoTitle(job.id) || job.id}</strong> · {job.error}
+          {activeId && !expanded && <span className="lg:hidden"> Open the video list to retry.</span>}
+        </p>
       ))}
     </section>
   )

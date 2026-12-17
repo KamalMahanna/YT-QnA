@@ -3,21 +3,20 @@ import { YouTubePlayer } from './YouTubePlayer'
 import { ChatView } from './ChatView'
 import { SummaryView } from './SummaryView'
 import { TimelineStream } from './TimelineStream'
-import { StickerButton, StickerCard, StickerLabel } from './StickerPrimitives'
 import type { ChatMessage, TimelineBeat, StudioTab } from '../types'
 import { BACKEND_URL } from '../videos'
 import { MessageSquare, FileText, Clock } from 'lucide-react'
 
-const formatSeconds = (sec: number) => {
-  const m = Math.floor(sec / 60)
-  const s = Math.floor(sec % 60)
-  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-}
+const views = [
+  { id: 'chat', label: 'Chat', icon: MessageSquare },
+  { id: 'timeline', label: 'Transcript', icon: Clock },
+  { id: 'summary', label: 'Summary', icon: FileText },
+] as const
 
 interface VideoWorkspaceProps {
   videoId: string
   active: boolean
-  chunkCount?: number
+  onTitle: (title: string) => void
   activeTab: StudioTab
   setActiveTab: (tab: StudioTab) => void
   geminiApiKey: string
@@ -25,7 +24,7 @@ interface VideoWorkspaceProps {
 }
 
 export function VideoWorkspace({
-  videoId, active, chunkCount, activeTab, setActiveTab, geminiApiKey, onAddVideos,
+  videoId, active, onTitle, activeTab, setActiveTab, geminiApiKey, onAddVideos,
 }: VideoWorkspaceProps) {
   const requests = useRef<AbortController | null>(null)
   useEffect(() => {
@@ -36,7 +35,6 @@ export function VideoWorkspace({
 
   // YouTube playhead sync & seeking
   const [currentTime, setCurrentTime] = useState<number>(0)
-  const [isPlaying, setIsPlaying] = useState<boolean>(false)
   const [seekTimestamp, setSeekTimestamp] = useState<number | null>(null)
 
   // Timeline beats state
@@ -73,7 +71,6 @@ export function VideoWorkspace({
 
   useEffect(() => {
     if (!active) {
-      setIsPlaying(false)
       setCurrentTime(0)
       setSeekTimestamp(null)
     }
@@ -297,103 +294,83 @@ export function VideoWorkspace({
   if (!active) return null
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-      {/* Left Column: Sticky Framed YouTube Player */}
-      <div className="lg:col-span-5 lg:sticky lg:top-24 flex flex-col gap-4">
+    <>
+      <div className="order-1 min-w-0 lg:col-start-1 lg:row-start-1">
         <YouTubePlayer
           videoId={videoId}
           seekTimestamp={seekTimestamp}
-          onTimeUpdate={(time, playing) => {
-            setCurrentTime(time)
-            setIsPlaying(playing)
+          onTimeUpdate={setCurrentTime}
+          onPlayerReady={player => {
+            const title = player.getVideoData?.().title
+            if (title) onTitle(title)
           }}
         />
-
-        <StickerCard className="p-4 flex flex-wrap items-center justify-between gap-2 text-[14px] font-extrabold text-ink">
-          <div className="flex items-center gap-2">
-            <StickerLabel tone={isPlaying ? 'sesame' : 'cream'} shadow={false} tabularNums>
-              {isPlaying ? 'Playing' : 'Paused'} • {formatSeconds(currentTime)}
-            </StickerLabel>
-          </div>
-          <span className="tabular-nums">ID: {videoId}</span>
-          {chunkCount !== undefined && (
-            <span className="tabular-nums">{chunkCount} {chunkCount === 1 ? 'beat' : 'beats'}</span>
-          )}
-        </StickerCard>
       </div>
 
-      {/* Right Column: Sticker Tabs & Content Panels */}
-      <div className="lg:col-span-7 flex flex-col gap-5">
-        <div role="tablist" aria-label="Studio views" className="flex flex-wrap gap-3">
-          <StickerButton
-            role="tab"
-            aria-selected={activeTab === 'timeline'}
-            size="sm"
-            variant={activeTab === 'timeline' ? 'secondary' : 'primary'}
-            onClick={() => setActiveTab('timeline')}
-          >
-            <Clock className="w-4 h-4" aria-hidden="true" />
-            <span>Storyline Beats</span>
-          </StickerButton>
-          <StickerButton
-            role="tab"
-            aria-selected={activeTab === 'chat'}
-            size="sm"
-            variant={activeTab === 'chat' ? 'secondary' : 'primary'}
-            onClick={() => setActiveTab('chat')}
-          >
-            <MessageSquare className="w-4 h-4" aria-hidden="true" />
-            <span>Interactive Q&amp;A</span>
-          </StickerButton>
-          <StickerButton
-            role="tab"
-            aria-selected={activeTab === 'summary'}
-            size="sm"
-            variant={activeTab === 'summary' ? 'secondary' : 'primary'}
-            onClick={() => setActiveTab('summary')}
-          >
-            <FileText className="w-4 h-4" aria-hidden="true" />
-            <span>Summary &amp; Audio</span>
-          </StickerButton>
+      <div className="order-3 min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 bg-cream border-[3px] border-ink shadow-hard rounded-[20px] overflow-hidden flex flex-col h-[clamp(360px,calc(100svh-56.25vw-192px),600px)] lg:h-[clamp(555px,calc(100dvh-150px),800px)]">
+        <div role="tablist" aria-label="Studio views" className="grid grid-cols-3 border-b-[3px] border-ink gap-1 p-1.5 sm:p-2.5">
+          {views.map(({ id, label, icon: Icon }, index) => (
+            <button
+              key={id}
+              id={`tab-${id}`}
+              role="tab"
+              aria-selected={activeTab === id}
+              aria-controls="studio-panel"
+              tabIndex={activeTab === id ? 0 : -1}
+              onClick={() => setActiveTab(id)}
+              onKeyDown={event => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                event.preventDefault()
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? views.length - 1
+                  : (index + (event.key === 'ArrowRight' ? 1 : -1) + views.length) % views.length
+                setActiveTab(views[next].id)
+                document.getElementById(`tab-${views[next].id}`)?.focus()
+              }}
+              className="inline-flex justify-center items-center gap-2 rounded-xl min-h-11 font-extrabold text-sm sm:text-base cursor-pointer hover:bg-sesame aria-selected:bg-ink aria-selected:text-cream"
+            >
+              <Icon size={17} className="hidden sm:block" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
         </div>
+        <div id="studio-panel" role="tabpanel" aria-labelledby={`tab-${activeTab}`} className="flex-1 min-h-0">
+          {activeTab === 'timeline' && (
+            <TimelineStream
+              timeline={timeline}
+              currentTime={currentTime}
+              onSeek={handleSeek}
+              isLoading={isLoadingTimeline}
+            />
+          )}
 
-        {activeTab === 'timeline' && (
-          <TimelineStream
-            timeline={timeline}
-            currentTime={currentTime}
-            isPlaying={isPlaying}
-            onSeek={handleSeek}
-            isLoading={isLoadingTimeline}
-          />
-        )}
+          {activeTab === 'chat' && (
+            <ChatView
+              messages={messages}
+              onSendMessage={handleSendMessage}
+              isStreaming={isStreaming}
+              streamingTokens={streamingTokens}
+              streamingStatus={streamingStatus}
+              onSeek={handleSeek}
+              onClearHistory={handleClearHistory}
+              onAddVideos={onAddVideos}
+            />
+          )}
 
-        {activeTab === 'chat' && (
-          <ChatView
-            messages={messages}
-            onSendMessage={handleSendMessage}
-            isStreaming={isStreaming}
-            streamingTokens={streamingTokens}
-            streamingStatus={streamingStatus}
-            onSeek={handleSeek}
-            onClearHistory={handleClearHistory}
-            onAddVideos={onAddVideos}
-          />
-        )}
-
-        {activeTab === 'summary' && (
-          <SummaryView
-            summary={summary}
-            isLoadingSummary={isLoadingSummary}
-            summaryError={summaryError}
-            onGenerateSummary={handleGenerateSummary}
-            audioBlob={audioBlob}
-            isLoadingAudio={isLoadingAudio}
-            audioError={audioError}
-            onFetchAudio={handleFetchAudio}
-            onSeek={handleSeek}
-          />
-        )}
+          {activeTab === 'summary' && (
+            <SummaryView
+              summary={summary}
+              isLoadingSummary={isLoadingSummary}
+              summaryError={summaryError}
+              onGenerateSummary={handleGenerateSummary}
+              audioBlob={audioBlob}
+              isLoadingAudio={isLoadingAudio}
+              audioError={audioError}
+              onFetchAudio={handleFetchAudio}
+              onSeek={handleSeek}
+            />
+          )}
+        </div>
       </div>
-    </div>
+    </>
   )
 }

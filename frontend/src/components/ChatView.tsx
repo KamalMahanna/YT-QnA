@@ -1,9 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Trash2, Bot, Plus } from 'lucide-react'
+import { Trash2, MessageCircleQuestion, ArrowUp } from 'lucide-react'
 import { videoRequest } from '../videos'
 import type { ChatMessage } from '../types'
 import { MarkdownRenderer } from './MarkdownRenderer'
-import { StickerButton, StickerCard, StickerLabel } from './StickerPrimitives'
+import { StickerLabel } from './StickerPrimitives'
 
 interface ChatViewProps {
   messages: ChatMessage[]
@@ -31,7 +31,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   useEffect(() => {
     const container = messagesRef.current
-    if (container) container.scrollTop = container.scrollHeight
+    if (container && messages.length) container.scrollTop = container.scrollHeight
   }, [messages, streamingTokens])
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -45,59 +45,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }
 
   return (
-    <StickerCard className="flex flex-col h-[540px] sm:h-[600px] lg:h-[640px] w-full overflow-hidden">
-      {/* Header with Clear Action */}
-      <div className="flex items-center justify-between px-4 py-3 border-b-[3px] border-ink bg-cream">
-        <div className="flex items-center gap-2.5">
-          <Bot className="w-5 h-5 text-ink" aria-hidden="true" />
-          <span className="text-[18px] font-extrabold text-ink tracking-tight">
-            Video chat
-          </span>
-        </div>
-        <StickerButton size="sm" variant="sesame" onClick={() => onAddVideos()} className="ml-auto mr-2">
-          <Plus size={16} aria-hidden="true" />
-          Add video
-        </StickerButton>
-        {messages.length > 0 && (
-          <StickerButton
-            size="sm"
-            variant="primary"
-            onClick={onClearHistory}
-            disabled={isStreaming}
-            title="Clear conversation"
-          >
-            <Trash2 className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Clear Chat</span>
-          </StickerButton>
-        )}
-      </div>
-
-      {/* Messages Scroll Area */}
-      <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-cream">
+    <div className="h-full flex flex-col">
+      {messages.length > 0 && (
+        <button
+          className="self-end flex items-center gap-1.5 text-sm font-bold mx-4 mt-3 hover:underline cursor-pointer disabled:opacity-50"
+          onClick={onClearHistory}
+          disabled={isStreaming}
+        >
+          <Trash2 size={14} aria-hidden="true" /> Clear chat
+        </button>
+      )}
+      <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 wrap-anywhere">
         {messages.length === 0 && !isStreaming && (
-          <div className="h-full flex flex-col items-center justify-center text-center p-4 sm:p-6 gap-4">
-            <StickerLabel shadow={false}>Grounded RAG</StickerLabel>
-            <p className="font-display text-[28px] leading-tight text-ink">
-              Ask anything about this video
+          <div className="min-h-full flex flex-col items-center justify-center text-center gap-3 sm:gap-4">
+            <MessageCircleQuestion className="fill-sesame -rotate-6 size-9 sm:size-12" size={48} aria-hidden="true" />
+            <p className="font-display text-[clamp(22px,2.3vw,32px)] leading-tight text-balance">
+              What would you like to know?
             </p>
-            <p className="text-[16px] leading-[1.6] text-muted max-w-md">
-              Ask about the selected video or paste YouTube links to add more videos.
-            </p>
-
-            <div className="flex flex-wrap gap-2.5 justify-center mt-2 max-w-lg">
-              {[
-                'What are the core conclusions?',
-                'Explain the main argument in detail',
-                'What was discussed in the beginning?',
-              ].map((suggestion) => (
-                <StickerButton
+            <div className="flex flex-col items-center gap-2">
+              {['What are the key ideas?', 'What examples are used?'].map(suggestion => (
+                <button
                   key={suggestion}
-                  size="sm"
-                  variant="sesame"
                   onClick={() => onSendMessage(suggestion)}
+                  className="cursor-pointer rounded-xl border-2 border-ink px-3 py-2 text-sm sm:text-base font-semibold hover:bg-sesame"
                 >
                   {suggestion}
-                </StickerButton>
+                </button>
               ))}
             </div>
           </div>
@@ -161,8 +134,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
       </div>
 
       {/* Bottom Attached Input Bar */}
-      <form onSubmit={handleSubmit} className="p-3 sm:p-4 bg-cream border-t-[3px] border-ink">
-        <div className="flex items-stretch bg-cream border-[3px] border-ink rounded-[14px] shadow-[4px_4px_0_#2B1608]">
+      <form onSubmit={handleSubmit} className="p-3 sm:p-4 pt-1">
+        <div className="flex items-center p-1 bg-cream border-[3px] border-ink rounded-[14px] shadow-[4px_4px_0_#2B1608]">
           <label htmlFor="chat-query-input" className="sr-only">
             Ask a question about this video
           </label>
@@ -179,24 +152,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
               }
             }}
             disabled={isStreaming}
-            placeholder={isStreaming ? 'Gemini is thinking...' : 'Ask a question about this video...'}
-            className="flex-1 min-w-0 bg-transparent text-[18px] text-ink placeholder:text-muted px-4 py-3 rounded-l-[11px]"
+            placeholder={isStreaming ? 'Gemini is thinking...' : 'Ask about this video…'}
+            className="flex-1 min-w-0 bg-transparent text-base text-ink placeholder:text-muted/70 px-2 sm:px-3 py-2.5 rounded-l-[11px]"
           />
 
           <button
             type="submit"
             disabled={!input.trim() || isStreaming}
-            className={`px-6 py-3 text-[16px] font-extrabold border-l-[3px] border-ink rounded-r-[11px] transition-colors shrink-0 ${
-              input.trim() && !isStreaming
-                ? 'bg-ink text-cream hover:bg-muted cursor-pointer'
-                : 'bg-cream text-muted cursor-not-allowed'
-            }`}
-            title="Send query"
+            className="grid place-items-center size-10 rounded-[10px] bg-ink text-cream hover:text-sesame disabled:opacity-50 enabled:cursor-pointer"
+            aria-label="Send"
           >
-            Send
+            <ArrowUp size={22} aria-hidden="true" />
           </button>
         </div>
       </form>
-    </StickerCard>
+    </div>
   )
 }

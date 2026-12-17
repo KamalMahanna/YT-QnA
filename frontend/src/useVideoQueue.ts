@@ -82,5 +82,10 @@ export function useVideoQueue() {
     if (id === selected) setSelected(jobs.find(job => job.id !== id && job.status === 'ready')?.id ?? null)
   }
 
-  return { jobs, active, recentVideos, addVideos, removeVideo, selectVideo: setSelected }
+  function setTitle(id: string, title: string) {
+    localStorage.setItem(`yt_title_${id}`, title)
+    setJobs(prev => prev.map(job => job.id === id ? { ...job, title } : job))
+  }
+
+  return { jobs, active, recentVideos, addVideos, removeVideo, setTitle, selectVideo: setSelected }
 }

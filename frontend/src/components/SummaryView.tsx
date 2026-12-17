@@ -2,7 +2,7 @@ import React from 'react'
 import { Sparkles, RefreshCw, AlertCircle } from 'lucide-react'
 import { AudioPlayer } from './AudioPlayer'
 import { MarkdownRenderer } from './MarkdownRenderer'
-import { StickerButton, StickerCard } from './StickerPrimitives'
+import { StickerButton } from './StickerPrimitives'
 
 interface SummaryViewProps {
   summary: string | null
@@ -28,72 +28,45 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   onSeek = () => {},
 }) => {
   return (
-    <div className="flex flex-col gap-5 w-full">
-      {/* Audio Player Card */}
-      {summary && (
-        <AudioPlayer
-          audioBlob={audioBlob}
-          isLoading={isLoadingAudio}
-          onFetchAudio={onFetchAudio}
-        />
-      )}
-
-      {audioError && (
-        <StickerCard className="p-4 flex items-center gap-3 bg-sesame">
-          <AlertCircle className="w-5 h-5 text-ink shrink-0" aria-hidden="true" />
-          <p className="text-[16px] font-extrabold text-ink leading-snug">{audioError}</p>
-        </StickerCard>
-      )}
-
-      {/* Summary Content Card */}
-      <StickerCard className="p-6">
-        <div className="flex items-center justify-between gap-3 mb-5 pb-4 border-b-[3px] border-ink">
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="w-5 h-5 text-ink shrink-0" aria-hidden="true" />
-            <h3 className="font-display text-[26px] leading-none text-ink">
-              Executive Summary
-            </h3>
-          </div>
-
-          {summary && !isLoadingSummary && (
-            <StickerButton
-              size="sm"
-              variant="sesame"
-              onClick={() => onGenerateSummary(true)}
-            >
-              <RefreshCw className="w-4 h-4" aria-hidden="true" />
-              <span>Regenerate</span>
-            </StickerButton>
-          )}
+    <div className="h-full overflow-y-auto p-4 sm:p-6 flex flex-col gap-5">
+      {summary && !isLoadingSummary && (
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b-2 border-ink/20">
+          <AudioPlayer audioBlob={audioBlob} isLoading={isLoadingAudio} onFetchAudio={onFetchAudio} />
+          <button
+            className="flex items-center gap-1.5 font-bold text-sm cursor-pointer hover:underline disabled:opacity-50"
+            onClick={() => onGenerateSummary(true)}
+            disabled={isLoadingAudio}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+            Regenerate
+          </button>
         </div>
-
-        {summaryError && (
-          <div className="mb-4 p-4 rounded-[14px] border-[3px] border-ink bg-sesame flex items-center gap-3">
-            <AlertCircle className="w-5 h-5 text-ink shrink-0" aria-hidden="true" />
-            <p className="text-[16px] font-extrabold text-ink leading-snug">{summaryError}</p>
-          </div>
-        )}
-
-        {isLoadingSummary ? (
-          <div className="space-y-3 py-2" aria-label="Generating summary">
-            <div className="h-5 skeleton-bar rounded-[10px] w-3/4" />
-            <div className="h-5 skeleton-bar rounded-[10px] w-full" />
-            <div className="h-5 skeleton-bar rounded-[10px] w-5/6" />
-            <div className="h-5 skeleton-bar rounded-[10px] w-2/3" />
-          </div>
-        ) : summary ? (
-          <MarkdownRenderer content={summary} onSeek={onSeek} />
-        ) : (
-          <div className="flex flex-col items-center justify-center py-8 text-center gap-4">
-            <p className="text-[18px] leading-[1.6] text-muted max-w-md">
-              Generate a concise AI summary of this video's key insights.
-            </p>
-            <StickerButton variant="primary" onClick={() => onGenerateSummary(false)}>
-              Generate Summary
-            </StickerButton>
-          </div>
-        )}
-      </StickerCard>
+      )}
+      {(summaryError || audioError) && (
+        <div role="alert" className="flex items-center gap-3 p-3 rounded-xl border-2 border-ink bg-sesame text-base font-semibold">
+          <AlertCircle className="size-5 shrink-0" aria-hidden="true" />
+          {summaryError || audioError}
+        </div>
+      )}
+      {isLoadingSummary ? (
+        <div role="status" className="space-y-3 py-2">
+          <p className="font-bold">Writing your summary…</p>
+          <div className="h-5 skeleton-bar rounded-xl w-3/4" />
+          <div className="h-5 skeleton-bar rounded-xl" />
+          <div className="h-5 skeleton-bar rounded-xl w-5/6" />
+        </div>
+      ) : summary ? (
+        <MarkdownRenderer content={summary} onSeek={onSeek} className="wrap-anywhere" />
+      ) : (
+        <div className="flex flex-col items-center gap-4 m-auto text-center">
+          <Sparkles size={40} className="fill-sesame" aria-hidden="true" />
+          <p className="font-display text-2xl leading-tight">Get the main points</p>
+          <p className="text-base">Read a short summary or listen to it aloud.</p>
+          <StickerButton variant="sesame" onClick={() => onGenerateSummary(false)}>
+            Generate summary
+          </StickerButton>
+        </div>
+      )}
     </div>
   )
 }

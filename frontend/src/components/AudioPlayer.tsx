@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Play, Pause } from 'lucide-react'
-import { StickerButton, StickerCard } from './StickerPrimitives'
+import { Play, Pause, Headphones } from 'lucide-react'
+import { StickerButton } from './StickerPrimitives'
 
 interface AudioPlayerProps {
   audioBlob: Blob | null
@@ -14,6 +14,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   onFetchAudio,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const playWhenReady = useRef(false)
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
@@ -30,21 +31,19 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     }
   }, [audioBlob])
 
+  useEffect(() => {
+    if (audioUrl && playWhenReady.current) {
+      playWhenReady.current = false
+      // Some browsers require another gesture after an asynchronous audio request.
+      audioRef.current?.play().catch(() => setIsPlaying(false))
+    }
+  }, [audioUrl])
+
   const togglePlay = () => {
-    if (!audioUrl) {
-      onFetchAudio()
-      return
-    }
-
-    if (!audioRef.current) return
-
-    if (isPlaying) {
-      audioRef.current.pause()
-      setIsPlaying(false)
-    } else {
-      audioRef.current.play()
-      setIsPlaying(true)
-    }
+    const audio = audioRef.current
+    if (!audio) return
+    if (audio.paused) audio.play().catch(() => setIsPlaying(false))
+    else audio.pause()
   }
 
   const handleTimeUpdate = () => {
@@ -82,31 +81,43 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     return `${mins}:${secs < 10 ? '0' : ''}${secs}`
   }
 
-  return (
-    <StickerCard className="w-full p-4 flex flex-col gap-2">
-      {audioUrl && (
-        <audio
-          ref={audioRef}
-          src={audioUrl}
-          onTimeUpdate={handleTimeUpdate}
-          onLoadedMetadata={handleLoadedMetadata}
-          onEnded={() => setIsPlaying(false)}
-        />
-      )}
+  if (!audioUrl) {
+    return (
+      <StickerButton
+        variant="sesame"
+        size="sm"
+        disabled={isLoading}
+        onClick={() => {
+          playWhenReady.current = true
+          onFetchAudio()
+        }}
+      >
+        <Headphones size={17} aria-hidden="true" />
+        {isLoading ? 'Preparing audio…' : 'Listen to summary'}
+      </StickerButton>
+    )
+  }
 
+  return (
+    <div className="w-full">
+      <audio
+        ref={audioRef}
+        src={audioUrl}
+        onTimeUpdate={handleTimeUpdate}
+        onLoadedMetadata={handleLoadedMetadata}
+        onPlaying={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+        onEnded={() => setIsPlaying(false)}
+      />
       <div className="flex items-center justify-between gap-3">
-        {/* Play / Fetch Audio Sticker Button */}
         <StickerButton
           size="sm"
           variant="secondary"
           onClick={togglePlay}
-          disabled={isLoading}
-          aria-label={isLoading ? 'Loading audio summary' : isPlaying ? 'Pause audio' : 'Play audio summary'}
+          aria-label={isPlaying ? 'Pause audio' : 'Play audio summary'}
           className="px-4 py-3 shrink-0"
         >
-          {isLoading ? (
-            <span className="animate-stepped-blink">•••</span>
-          ) : isPlaying ? (
+          {isPlaying ? (
             <Pause className="w-4 h-4 fill-cream" aria-hidden="true" />
           ) : (
             <Play className="w-4 h-4 fill-cream" aria-hidden="true" />
@@ -117,11 +128,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         <div className="flex-1 flex flex-col justify-center gap-1.5 min-w-0">
           <div className="flex justify-between items-center gap-2 text-[14px] font-extrabold text-ink">
             <span className="truncate">
-              {isLoading
-                ? 'Generating voice briefing...'
-                : audioUrl
-                ? 'Gemini Voice Summary'
-                : 'Listen to Audio Summary'}
+              Audio summary
             </span>
             <span className="tabular-nums shrink-0">
               {formatSec(currentTime)} / {formatSec(duration)}
@@ -134,24 +141,20 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             max={duration || 100}
             value={currentTime}
             onChange={handleSeek}
-            disabled={!audioUrl}
             aria-label="Audio summary playback position"
             className="w-full h-3 bg-sesame border-[2px] border-ink rounded-[8px] appearance-none cursor-pointer accent-[#2B1608] disabled:bg-cream disabled:cursor-not-allowed"
           />
         </div>
 
-        {/* Speed button */}
-        {audioUrl && (
-          <StickerButton
-            size="sm"
-            variant="sesame"
-            onClick={cycleSpeed}
-            className="tabular-nums shrink-0"
-          >
-            {playbackRate}x
-          </StickerButton>
-        )}
+        <StickerButton
+          size="sm"
+          variant="sesame"
+          onClick={cycleSpeed}
+          className="tabular-nums shrink-0"
+        >
+          {playbackRate}x
+        </StickerButton>
       </div>
-    </StickerCard>
+    </div>
   )
 }

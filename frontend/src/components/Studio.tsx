@@ -1,163 +1,173 @@
-import { useState } from 'react'
-import { KeyRound } from 'lucide-react'
-import { StickerButton, StickerCard, StickerLabel } from './StickerPrimitives'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Eye, EyeOff, X } from 'lucide-react'
+import { Navbar } from './Navbar'
+import { StickerButton } from './StickerPrimitives'
 import { VideoInput, type VideoInputProps } from './VideoInput'
-import { VideoList } from './VideoList'
+import { RecentVideos, VideoList } from './VideoList'
 import { VideoWorkspace } from './VideoWorkspace'
+import type { Navigate } from '../navigation'
 import type { useVideoQueue } from '../useVideoQueue'
 import type { StudioTab } from '../types'
 
 interface StudioProps {
   input: VideoInputProps
   queue: ReturnType<typeof useVideoQueue>
-  activeTab: StudioTab
-  setActiveTab: (tab: StudioTab) => void
-  focusInput: () => void
+  connected: boolean
+  navigate: Navigate
 }
 
-export default function Studio({ input, queue, activeTab, setActiveTab, focusInput }: StudioProps) {
-  // Optional user-provided Gemini API key (session-only BYOK)
-  const [geminiApiKey, setGeminiApiKey] = useState<string>(() => {
-    try {
-      return sessionStorage.getItem('yt_gemini_api_key') || ''
-    } catch {
-      return ''
-    }
-  })
-  const [keyDraft, setKeyDraft] = useState<string>(geminiApiKey)
-  const [showKeyPanel, setShowKeyPanel] = useState(false)
-  const [revealKey, setRevealKey] = useState(false)
+function StudioDialog({ title, onClose, children }: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    dialog.querySelector<HTMLElement>('textarea, input')?.focus()
+    return () => dialog.close()
+  }, [])
 
   return (
-    <section id="studio-workspace" className="max-w-[1200px] mx-auto px-4 md:px-6 pt-6 pb-16 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-display text-ink text-[clamp(38px,4.6vw,68px)] leading-none tracking-tight">
-          Studio Environment
-        </h1>
-        <StickerButton
-          size="sm"
-          variant={geminiApiKey ? 'sesame' : 'primary'}
-          onClick={() => {
-            setKeyDraft(geminiApiKey)
-            setShowKeyPanel((prev) => !prev)
-          }}
-        >
-          <KeyRound className="w-4 h-4" aria-hidden="true" />
-          <span>{geminiApiKey ? 'Gemini Key: Personal' : 'Add Gemini Key'}</span>
-        </StickerButton>
+    <dialog
+      ref={ref}
+      aria-labelledby="dialog-title"
+      onCancel={onClose}
+      className="m-auto p-5 sm:p-8 max-h-[90dvh] w-[min(94vw,680px)] bg-cream text-ink border-[3px] border-ink rounded-[24px] shadow-hard backdrop:bg-ink/60"
+    >
+      <div className="flex items-center justify-between gap-2 mb-6">
+        <h2 id="dialog-title" className="font-display text-3xl">{title}</h2>
+        <button onClick={onClose} aria-label="Close" className="p-2 rounded-lg hover:bg-sesame cursor-pointer">
+          <X size={22} />
+        </button>
       </div>
+      {children}
+    </dialog>
+  )
+}
 
-      {/* Optional BYOK Gemini Key Panel */}
-      {showKeyPanel && (
-        <StickerCard className="p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <StickerLabel shadow={false}>Optional BYOK</StickerLabel>
-              <h3 className="text-[18px] font-extrabold text-ink">
-                Personal Gemini API Key
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRevealKey((prev) => !prev)}
-              className="text-[14px] font-extrabold text-ink underline decoration-[2px] underline-offset-4 cursor-pointer"
-            >
-              {revealKey ? 'Hide Key' : 'Show Key'}
-            </button>
+function SettingsForm({ apiKey, save, connected }: {
+  apiKey: string
+  save: (key: string) => void
+  connected: boolean
+}) {
+  const [draft, setDraft] = useState(apiKey)
+  const [show, setShow] = useState(false)
+
+  return (
+    <form className="space-y-4 text-base" onSubmit={event => {
+      event.preventDefault()
+      save(draft.trim())
+    }}>
+      <label htmlFor="byok-gemini-input" className="font-extrabold">Personal Gemini API key (optional)</label>
+      <p>Use your own quota for chat, summaries and audio. Your key is saved only for this browser session.</p>
+      <div className="flex items-center rounded-xl border-[3px] border-ink focus-within:ring-4 ring-sesame">
+        <input
+          id="byok-gemini-input"
+          type={show ? 'text' : 'password'}
+          value={draft}
+          onChange={event => setDraft(event.target.value)}
+          placeholder="Gemini API key"
+          className="px-3 py-2.5 min-w-0 flex-1 rounded-lg focus-visible:outline-none! focus-visible:shadow-none!"
+        />
+        <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide key' : 'Show key'} className="cursor-pointer p-3">
+          {show ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      </div>
+      <div className="flex flex-wrap justify-end gap-4 items-center pt-1">
+        {apiKey && <button type="button" onClick={() => save('')} className="cursor-pointer underline font-bold">Use server key</button>}
+        <StickerButton type="submit" variant="secondary" size="sm">Save settings</StickerButton>
+      </div>
+      <p className="border-t-2 border-ink/20 pt-4 text-sm">Server {connected ? 'connected' : 'connecting…'}</p>
+    </form>
+  )
+}
+
+export default function Studio({ input, queue, connected, navigate }: StudioProps) {
+  const [activeTab, setActiveTab] = useState<StudioTab>('chat')
+  const [dialog, setDialog] = useState<'settings' | 'add' | null>(
+    queue.jobs.length && input.error ? 'add' : null
+  )
+  const [geminiApiKey, setGeminiApiKey] = useState(() => sessionStorage.getItem('yt_gemini_api_key') || '')
+  const close = () => setDialog(null)
+  const recent = queue.recentVideos.filter(id => !queue.jobs.some(job => job.id === id))
+
+  const addForm = (
+    <>
+      <VideoInput {...input} inStudio onSubmit={(value, force) => {
+        const success = input.onSubmit(value, force)
+        setDialog(success ? null : 'add')
+        return success
+      }} />
+      {recent.length > 0 && (
+        <RecentVideos ids={recent} onSelect={id => {
+          queue.addVideos([id], false, true)
+          close()
+        }} />
+      )}
+    </>
+  )
+
+  const list = (
+    <VideoList
+      jobs={queue.jobs}
+      activeId={queue.active?.id}
+      onSelect={queue.selectVideo}
+      onRemove={queue.removeVideo}
+      onRetry={job => queue.addVideos([job.id], job.force)}
+      onAdd={() => setDialog('add')}
+    />
+  )
+
+  return (
+    <>
+      <Navbar navigate={navigate} openSettings={() => setDialog('settings')} />
+      <main id="studio-workspace" className="max-w-[1280px] mx-auto px-4 sm:px-8 pt-3 sm:pt-6 pb-10">
+        {!queue.jobs.length ? (
+          <div className="mx-auto max-w-[720px] pt-[10vh]">
+            <h2 className="font-display text-center text-[clamp(36px,5vw,60px)] tracking-tight leading-none mb-9">
+              Add your first video
+            </h2>
+            {addForm}
           </div>
-
-          <p className="text-[16px] leading-[1.6] text-muted">
-            Optional: paste your own Gemini API key to run Q&amp;A, summaries, and voice briefings against your personal quota. Kept only in this browser session and never stored on our server.
-          </p>
-
-          <div className="flex flex-col sm:flex-row items-stretch gap-3">
-            <label htmlFor="byok-gemini-input" className="sr-only">
-              Personal Gemini API key
-            </label>
-            <input
-              id="byok-gemini-input"
-              type={revealKey ? 'text' : 'password'}
-              value={keyDraft}
-              onChange={(e) => setKeyDraft(e.target.value)}
-              placeholder="AIza..."
-              className="flex-1 min-w-0 px-4 py-3 rounded-[14px] border-[3px] border-ink bg-cream text-[16px] text-ink placeholder:text-muted"
-            />
-            <StickerButton
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                const cleaned = keyDraft.trim()
-                setGeminiApiKey(cleaned)
-                try {
-                  if (cleaned) {
-                    sessionStorage.setItem('yt_gemini_api_key', cleaned)
-                  } else {
-                    sessionStorage.removeItem('yt_gemini_api_key')
-                  }
-                } catch {
-                  // ignore storage errors
-                }
-                setShowKeyPanel(false)
-              }}
-            >
-              Save Key
-            </StickerButton>
-            {geminiApiKey && (
-              <StickerButton
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  setGeminiApiKey('')
-                  setKeyDraft('')
-                  try {
-                    sessionStorage.removeItem('yt_gemini_api_key')
-                  } catch {
-                    // ignore
-                  }
-                  setShowKeyPanel(false)
+        ) : !queue.active ? (
+          <div className="mx-auto max-w-2xl pt-[8vh]">{list}</div>
+        ) : (
+          <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.06fr)] lg:grid-rows-[auto_1fr] lg:gap-x-7 lg:gap-y-5">
+            {list}
+            {/* Background answers stay with their video. Only the active player is mounted. */}
+            {queue.jobs.filter(job => job.status === 'ready').map(job => (
+              <VideoWorkspace
+                key={job.id}
+                videoId={job.id}
+                active={queue.active?.id === job.id}
+                onTitle={title => queue.setTitle(job.id, title)}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                geminiApiKey={geminiApiKey}
+                onAddVideos={links => {
+                  if (!links || !input.onSubmit(links, false)) setDialog('add')
                 }}
-              >
-                Use Server Key
-              </StickerButton>
-            )}
+              />
+            ))}
           </div>
-        </StickerCard>
-      )}
+        )}
+      </main>
 
-      <VideoInput {...input} inStudio />
-      {queue.jobs.length === 0 ? (
-        <StickerCard className="px-6 py-12 text-center space-y-3">
-          <h2 className="font-display text-4xl">Add your first video</h2>
-          <p className="max-w-lg mx-auto text-muted">
-            Paste one or more YouTube links above. Each video has its own timeline, chat and audio summary.
-          </p>
-        </StickerCard>
-      ) : (
-        <VideoList
-          jobs={queue.jobs}
-          activeId={queue.active?.id}
-          onSelect={queue.selectVideo}
-          onRemove={queue.removeVideo}
-          onRetry={job => queue.addVideos([job.id], job.force)}
-        />
+      {dialog === 'add' && queue.jobs.length > 0 && (
+        <StudioDialog title="Add videos" onClose={close}>{addForm}</StudioDialog>
       )}
-
-      {/* Keep background answers attached to their video. Only the active player is mounted. */}
-      {queue.jobs.filter(job => job.status === 'ready').map(job => (
-        <VideoWorkspace
-          key={job.id}
-          videoId={job.id}
-          active={queue.active?.id === job.id}
-          chunkCount={job.chunk_count}
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          geminiApiKey={geminiApiKey}
-          onAddVideos={links => {
-            if (links) input.onSubmit(links, false)
-            focusInput()
-          }}
-        />
-      ))}
-    </section>
+      {dialog === 'settings' && (
+        <StudioDialog title="Studio settings" onClose={close}>
+          <SettingsForm connected={connected} apiKey={geminiApiKey} save={key => {
+            if (key) sessionStorage.setItem('yt_gemini_api_key', key)
+            else sessionStorage.removeItem('yt_gemini_api_key')
+            setGeminiApiKey(key)
+            close()
+          }} />
+        </StudioDialog>
+      )}
+    </>
   )
 }

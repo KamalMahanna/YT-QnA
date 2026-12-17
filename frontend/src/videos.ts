@@ -4,6 +4,7 @@ export const BACKEND_URL = import.meta.env?.VITE_BACKEND_URL || ''
 
 export type VideoJob = {
   id: string
+  title?: string
   status: 'queued' | 'processing' | 'ready' | 'failed'
   force?: boolean
   error?: string
@@ -101,3 +102,9 @@ export function videoRequest(text: string): string | null {
   if (links && parseVideos(text).invalid.length === 0) return text
   return null
 }
+
+export const samples = [
+  { id: 'zjkBMFhNj_g', title: 'Karpathy · Intro to LLMs' },
+  { id: 'HeQX2HjkcNo', title: 'Veritasium · Math Paradox' },
+  { id: 'MnrJzXM7U6o', title: 'Jobs · iPhone Keynote 2007' },
+]

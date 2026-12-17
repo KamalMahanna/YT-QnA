@@ -9,6 +9,7 @@ function currentPage() {
 
 function scrollToDestination() {
   const section = document.getElementById(window.location.hash.slice(1))
+  if (section instanceof HTMLDetailsElement) section.open = true
   if (section) section.scrollIntoView()
   else window.scrollTo({ top: 0, behavior: 'instant' })
 }

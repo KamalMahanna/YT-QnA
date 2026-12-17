@@ -1,216 +1,87 @@
-import React from 'react'
-import { motion, useReducedMotion } from 'motion/react'
-import { Play, Clock, MessageSquare } from 'lucide-react'
-import { StickerButton, StickerCard, StickerLabel } from './StickerPrimitives'
-
+import { motion } from 'motion/react'
+import { ChevronDown, Play } from 'lucide-react'
 import { VideoInput, type VideoInputProps } from './VideoInput'
+import { samples } from '../videos'
 
-interface HeroSectionProps {
-  input: VideoInputProps
-  openStudio: () => void
+function HeroStickers() {
+  return (
+    <div className="pointer-events-none hidden md:block" aria-hidden="true">
+      <svg
+        viewBox="0 0 180 168"
+        className="absolute top-[24%] left-0 w-[14%] -rotate-12 fill-cream stroke-ink"
+        strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"
+      >
+        <path d="M35 49Q19 49 19 65V132Q19 148 35 148H145Q161 148 161 132V65Q161 49 145 49Z" className="fill-ink" />
+        <rect x="14" y="43" width="142" height="99" rx="16" />
+        <rect x="27" y="56" width="116" height="60" rx="9" className="fill-sesame" />
+        <path d="M75 72Q75 68 79 70L104 84Q107 86 104 88L79 102Q75 104 75 100Z" className="fill-ink" />
+        <path d="M29 129H139" />
+        <circle cx="65" cy="129" r="6" className="fill-paper" />
+        <path d="M30 28L23 12M46 28L49 17M16 36L5 31" fill="none" />
+        <path d="M144 7Q145 30 165 34Q145 37 144 59Q140 37 123 34Q141 30 144 7Z" />
+      </svg>
+      <svg
+        viewBox="0 0 182 172"
+        className="absolute top-0 right-0 w-[14%] rotate-12 fill-cream stroke-ink"
+        strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"
+      >
+        <path d="M46 104Q21 92 21 62Q21 13 90 13Q159 13 159 62Q159 110 89 110L47 137Z" transform="translate(5 6)" className="fill-ink" />
+        <path d="M46 104Q21 92 21 62Q21 13 90 13Q159 13 159 62Q159 110 89 110L47 137Z" />
+        <g className="fill-ink">
+          <ellipse cx="76" cy="52" rx="4" ry="10" />
+          <ellipse cx="105" cy="52" rx="4" ry="10" />
+        </g>
+        <path d="M65 72Q91 98 117 72M60 75L68 68M114 68L122 75" fill="none" />
+        <path d="M139 107Q141 132 164 136Q141 140 139 164Q136 140 114 136Q136 132 139 107Z" className="fill-sesame" />
+        <path d="M16 17V35M7 26H25M172 88V104M164 96H180" />
+      </svg>
+    </div>
+  )
 }
 
-const SAMPLE_VIDEOS = [
-  {
-    name: 'Karpathy: Intro to LLMs',
-    url: 'https://www.youtube.com/watch?v=zjkBMFhNj_g',
-  },
-  {
-    name: 'Veritasium: Math Paradox',
-    url: 'https://www.youtube.com/watch?v=HeQX2HjkcNo',
-  },
-  {
-    name: 'Jobs: iPhone Keynote 2007',
-    url: 'https://www.youtube.com/watch?v=MnrJzXM7U6o',
-  },
-]
-
-export const HeroSection: React.FC<HeroSectionProps> = ({ input, openStudio }) => {
-  const shouldReduce = useReducedMotion()
-
-  const scrollToStoryline = () => {
-    document.getElementById('storyline')?.scrollIntoView({ behavior: 'smooth' })
-  }
-
+export function HeroSection({ input }: { input: VideoInputProps }) {
   return (
-    <section className="w-full min-h-[clamp(620px,86vh,920px)] bg-paper text-ink flex flex-col justify-between py-12 md:py-16">
-      <div className="max-w-[1200px] mx-auto w-full px-4 md:px-6 flex flex-col items-center text-center gap-8">
-        {/* Rotated Sesame Sticker Label + Heading + One Sentence + CTA Pair */}
-        <div className="flex flex-col items-center gap-6 max-w-4xl">
-          <StickerLabel rotate={-4} slapDelay={0.22} hoverStraighten>
-            Studio Engine 2.0 • Pinecone Serverless
-          </StickerLabel>
+    <section className="max-w-[1200px] mx-auto px-4 sm:px-8 pt-12 sm:pt-[clamp(56px,9vh,124px)] pb-16 sm:pb-[clamp(80px,12vh,150px)] text-center">
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35 }}
+        className="relative"
+      >
+        <HeroStickers />
+        <h1 className="font-display tracking-tight leading-[0.99] text-[clamp(36px,11.4vw,80px)] md:text-[clamp(60px,8.25vw,104px)]">
+          Chat with your<br />
+          YouTube <span className="relative inline-block">videos.
+            <svg className="absolute -bottom-[0.16em] left-0 w-full h-[0.2em] fill-cream" viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M4 13Q126 -8 294 9Q302 11 295 14Q149 6 10 20Q-2 20 4 13Z" />
+            </svg>
+          </span>
+        </h1>
+        <p className="mx-auto mt-8 sm:mt-10 max-w-xl text-[17px] sm:text-xl leading-snug font-medium text-balance">
+          Ask questions, jump to the right timestamp, or listen to a short summary.
+        </p>
+      </motion.div>
 
-          <motion.div
-            initial={shouldReduce ? false : { opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="space-y-6"
-          >
-            <h1 className="font-display text-ink leading-[0.92] text-[clamp(52px,15vw,84px)] md:text-[clamp(60px,10vw,168px)] tracking-tight">
-              Turn hours of video into instant intelligence.
-            </h1>
-
-            <p className="text-[18px] leading-[1.6] text-muted max-w-2xl mx-auto font-normal">
-              Scroll-synchronized playhead tracking, conversational RAG with grounded citations, and executive voice briefings.
-            </p>
-          </motion.div>
-
-          {/* Primary + Secondary Sticker Buttons side by side (full width stacked under 768px) */}
-          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-center gap-4 w-full md:w-auto">
-            <StickerButton
-              variant="primary"
-              onClick={openStudio}
-              className="w-full md:w-auto"
-            >
-              Open Studio
-            </StickerButton>
-            <StickerButton
-              variant="secondary"
-              onClick={scrollToStoryline}
-              className="w-full md:w-auto"
-            >
-              Explore Storyline
-            </StickerButton>
-          </div>
-        </div>
-
-        {/* Video links */}
-        <div className="w-full max-w-2xl mx-auto space-y-4">
-          <VideoInput {...input} />
-
-          {/* Curated Samples */}
-          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-            <span className="text-[14px] font-extrabold uppercase tracking-[0.06em] text-ink">
-              Try a lecture:
-            </span>
-            {SAMPLE_VIDEOS.map((sample) => (
-              <StickerButton
-                key={sample.url}
-                size="sm"
-                variant="sesame"
-                onClick={() => input.onSubmit(sample.url, false)}
+      <div className="mt-8 sm:mt-10 mx-auto max-w-[720px]">
+        <VideoInput {...input} />
+        <details className="group mt-5">
+          <summary className="inline-flex items-center gap-1.5 cursor-pointer font-extrabold text-base hover:underline underline-offset-4">
+            Try an example
+            <ChevronDown size={17} aria-hidden="true" className="group-open:rotate-180" />
+          </summary>
+          <div className="flex flex-wrap justify-center gap-3 pt-4">
+            {samples.map(({ id, title }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => input.onSubmit(id, false)}
+                className="flex items-center gap-2 rounded-xl border-2 border-ink px-3 py-2 text-sm font-bold bg-cream hover:bg-sesame shadow-hard-sm cursor-pointer"
               >
-                {sample.name}
-              </StickerButton>
+                <Play size={14} fill="currentColor" aria-hidden="true" />{title}
+              </button>
             ))}
           </div>
-        </div>
-
-        {/* Cluster of Three Rotated Sticker Cards (-6deg, 3deg larger & overlapping, -2deg) */}
-        <div className="w-full pt-4 pb-2 flex flex-col md:flex-row items-center justify-center">
-          {/* Card 1: -6deg */}
-          <StickerCard
-            rotate={-6}
-            slapDelay={0.30}
-            hoverStraighten
-            onClick={openStudio}
-            className="w-[70%] md:w-[31%] p-[6px] z-10 cursor-pointer text-left"
-          >
-            <div className="rounded-[14px] border-[3px] border-ink bg-cream p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <StickerLabel tone="sesame" shadow={false}>
-                  Playhead
-                </StickerLabel>
-                <span className="text-[14px] font-extrabold tabular-nums text-ink">
-                  04:12
-                </span>
-              </div>
-              <div className="aspect-video rounded-[14px] bg-ink border-[3px] border-ink flex flex-col items-center justify-center p-3 relative overflow-hidden">
-                <div className="w-10 h-10 rounded-[14px] bg-paper border-[3px] border-ink flex items-center justify-center text-ink">
-                  <Play className="w-5 h-5 fill-ink" aria-hidden="true" />
-                </div>
-                <div className="absolute bottom-2.5 left-2.5 right-2.5 h-2.5 bg-cream border-[2px] border-ink rounded-[6px] overflow-hidden">
-                  <div className="w-1/3 h-full bg-paper" />
-                </div>
-              </div>
-              <p className="text-[14px] font-extrabold text-ink leading-snug">
-                0.25s live video tracking
-              </p>
-            </div>
-          </StickerCard>
-
-          {/* Card 2: 3deg, larger and overlapping */}
-          <StickerCard
-            rotate={3}
-            slapDelay={0.38}
-            hoverStraighten
-            onClick={openStudio}
-            className="w-[70%] md:w-[38%] -mt-4 md:mt-0 md:-mx-4 p-[6px] z-20 cursor-pointer text-left"
-          >
-            <div className="rounded-[14px] border-[3px] border-ink bg-cream p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <StickerLabel tone="sesame" shadow={false}>
-                  <Clock className="w-4 h-4" aria-hidden="true" />
-                  <span>Beat Sync</span>
-                </StickerLabel>
-                <StickerLabel tone="ink" shadow={false} tabularNums>
-                  04:12
-                </StickerLabel>
-              </div>
-              <div className="p-3.5 rounded-[14px] border-[3px] border-ink bg-sesame space-y-2">
-                <p className="text-[16px] font-extrabold text-ink leading-snug">
-                  "Transformers replace recurrent steps with attention..."
-                </p>
-              </div>
-              <div className="p-3 rounded-[14px] border-[3px] border-ink bg-cream flex items-center gap-2.5">
-                <span className="px-2 py-0.5 rounded-[8px] border-[2px] border-ink bg-sesame text-ink text-[14px] font-extrabold tabular-nums">
-                  04:48
-                </span>
-                <span className="text-[14px] font-semibold text-muted truncate">
-                  Multi-head self-attention scaling
-                </span>
-              </div>
-            </div>
-          </StickerCard>
-
-          {/* Card 3: -2deg */}
-          <StickerCard
-            rotate={-2}
-            slapDelay={0.46}
-            hoverStraighten
-            onClick={openStudio}
-            className="w-[70%] md:w-[31%] -mt-4 md:mt-0 p-[6px] z-10 cursor-pointer text-left"
-          >
-            <div className="rounded-[14px] border-[3px] border-ink bg-cream p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <StickerLabel tone="sesame" shadow={false}>
-                  <MessageSquare className="w-4 h-4" aria-hidden="true" />
-                  <span>Cited Q&amp;A</span>
-                </StickerLabel>
-              </div>
-              <div className="p-3 rounded-[14px] bg-ink text-cream text-[14px] font-semibold">
-                How does attention scale?
-              </div>
-              <div className="p-3 rounded-[14px] border-[3px] border-ink bg-cream text-[14px] text-ink leading-snug space-y-2">
-                <p>Self-attention maps every token directly across the window.</p>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[10px] border-[2px] border-ink bg-sesame text-ink text-[14px] font-extrabold tabular-nums">
-                  <Play className="w-3 h-3 fill-ink" aria-hidden="true" />
-                  04:12
-                </span>
-              </div>
-            </div>
-          </StickerCard>
-        </div>
-      </div>
-
-      {/* Bottom Spec Bar */}
-      <div className="max-w-[1200px] mx-auto w-full px-4 md:px-6 pt-8 mt-6 border-t-[3px] border-ink flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <StickerLabel tone="sesame" shadow={false} tabularNums>
-            0.25s Playhead Sync
-          </StickerLabel>
-          <StickerLabel tone="sesame" shadow={false} tabularNums>
-            768-dim Matryoshka
-          </StickerLabel>
-          <StickerLabel tone="sesame" shadow={false}>
-            Zero Hallucination
-          </StickerLabel>
-        </div>
-
-        <StickerButton size="sm" variant="primary" onClick={scrollToStoryline}>
-          Read Architecture
-        </StickerButton>
+        </details>
       </div>
     </section>
   )

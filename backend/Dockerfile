@@ -2,6 +2,8 @@ FROM python:3.13-slim
 ENV PYTHONPATH=/app
 ENV PORT=8000
 
+WORKDIR /app
+
 COPY requirements.txt .
 
 RUN apt-get update \

@@ -97,7 +97,16 @@ export default function Studio({
 
   return (
     <>
-      <Navbar navigate={navigate} openHistory={openHistory} openSettings={() => setDialog('settings')} />
+      <Navbar
+        navigate={navigate}
+        openHistory={openHistory}
+        openSettings={() => setDialog('settings')}
+        onNewChat={queue.active ? () => {
+          chats.select(null)
+          queue.startAnalysis([], false)
+          input.onChange('')
+        } : undefined}
+      />
       <main id="studio-workspace" className="max-w-[1280px] mx-auto px-4 sm:px-8 pt-3 sm:pt-6 pb-10">
         {chats.storageError && <p role="alert" className="mb-3 font-bold text-base">{chats.storageError}</p>}
         {!queue.jobs.length ? (
@@ -117,11 +126,6 @@ export default function Studio({
               videoId={queue.active.id}
               chats={chats}
               geminiApiKey={geminiApiKey}
-              onNewChat={() => {
-                chats.select(null)
-                queue.startAnalysis([], false)
-                input.onChange('')
-              }}
               onAddVideos={links => {
                 if (!links || !input.onSubmit(links, false)) setDialog('add')
               }}

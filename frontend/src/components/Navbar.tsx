@@ -1,15 +1,16 @@
-import { ArrowUpRight, History, Settings } from 'lucide-react'
+import { ArrowUpRight, History, Settings, SquarePen } from 'lucide-react'
 import type { Navigate } from '../navigation'
 import { StickerButton } from './StickerPrimitives'
 
 interface NavbarProps {
   navigate: Navigate
   hasVideos?: boolean
+  onNewChat?: () => void
   openHistory?: () => void
   openSettings?: () => void
 }
 
-export function Navbar({ navigate, hasVideos, openHistory, openSettings }: NavbarProps) {
+export function Navbar({ navigate, hasVideos, onNewChat, openHistory, openSettings }: NavbarProps) {
   return (
     <header className="max-w-[1280px] mx-auto px-4 sm:px-8 flex items-center justify-between gap-2 h-18 sm:h-22">
       <div className="flex items-center gap-3 sm:gap-5">
@@ -25,13 +26,25 @@ export function Navbar({ navigate, hasVideos, openHistory, openSettings }: Navba
           YouTube QnA
         </button>
         {openSettings && (
-          <h1 className="max-[470px]:sr-only border-l-2 border-ink/40 pl-3 sm:pl-5 font-extrabold text-lg sm:text-xl leading-tight">
+          <h1 className="max-[540px]:sr-only border-l-2 border-ink/40 pl-3 sm:pl-5 font-extrabold text-lg sm:text-xl leading-tight">
             Studio<span className="sr-only"> Environment</span>
           </h1>
         )}
       </div>
 
       <nav aria-label="Main" className="flex items-center gap-1 sm:gap-5">
+        {onNewChat && (
+          <button
+            type="button"
+            aria-label="New chat"
+            title="Start a new chat with no videos"
+            onClick={onNewChat}
+            className="flex items-center gap-1.5 p-2 font-bold text-sm sm:text-base rounded-xl hover:bg-ink/10 cursor-pointer"
+          >
+            <SquarePen size={20} aria-hidden="true" />
+            <span className="hidden min-[450px]:inline">New chat</span>
+          </button>
+        )}
         {openHistory && (
           <button
             type="button"
@@ -41,7 +54,7 @@ export function Navbar({ navigate, hasVideos, openHistory, openSettings }: Navba
             className="flex items-center gap-1.5 p-2 font-bold text-sm sm:text-base rounded-xl hover:bg-ink/10 cursor-pointer"
           >
             <History size={20} aria-hidden="true" />
-            <span className={openSettings ? '' : 'max-[390px]:hidden'}>History</span>
+            <span className={openSettings ? 'hidden min-[450px]:inline' : 'max-[390px]:hidden'}>History</span>
           </button>
         )}
         {openSettings ? (
@@ -52,7 +65,7 @@ export function Navbar({ navigate, hasVideos, openHistory, openSettings }: Navba
             className="flex items-center gap-2 p-2 font-bold text-base rounded-xl hover:bg-ink/10 cursor-pointer"
           >
             <Settings size={21} aria-hidden="true" />
-            <span className="hidden sm:inline">Settings</span>
+            <span className="hidden md:inline">Settings</span>
           </button>
         ) : (
           <>

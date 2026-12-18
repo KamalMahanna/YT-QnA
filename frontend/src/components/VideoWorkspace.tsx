@@ -17,7 +17,6 @@ interface VideoWorkspaceProps {
   videoId: string
   queue: ReturnType<typeof useVideoQueue>
   geminiApiKey: string
-  onNewChat: () => void
   onAddVideos: (links?: string) => void
 }
 
@@ -126,7 +125,7 @@ const VideoSummary = memo(function VideoSummary({ videoId, number, title, gemini
   )
 })
 
-export function VideoWorkspace({ chats, queue, videoId, geminiApiKey, onNewChat, onAddVideos }: VideoWorkspaceProps) {
+export function VideoWorkspace({ chats, queue, videoId, geminiApiKey, onAddVideos }: VideoWorkspaceProps) {
   const [seek, setSeek] = useState<{ id: string, seconds: number } | null>(null)
   useEffect(() => {
     if (seek && seek.id !== videoId) setSeek(null)
@@ -161,7 +160,6 @@ export function VideoWorkspace({ chats, queue, videoId, geminiApiKey, onNewChat,
           session={chats.session}
           onSendMessage={text => chats.send(text, buildJsonHeaders(geminiApiKey))}
           onSeek={jump}
-          onNewChat={onNewChat}
           onAddVideos={onAddVideos}
         >
           {queue.jobs.map((job, index) => job.status === 'ready' && (

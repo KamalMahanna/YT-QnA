@@ -19,19 +19,32 @@ interface StudioProps {
   navigate: Navigate
 }
 
-function SettingsForm({ apiKey, save, connected }: {
+function SettingsForm({ apiKey, detailed, save, connected }: {
   apiKey: string
-  save: (key: string) => void
+  detailed: boolean
+  save: (key: string, enabled: boolean) => void
   connected: boolean
 }) {
+  const [enabled, setEnabled] = useState(detailed)
   const [draft, setDraft] = useState(apiKey)
   const [show, setShow] = useState(false)
 
   return (
     <form className="space-y-4 text-base" onSubmit={event => {
       event.preventDefault()
-      save(draft.trim())
+      save(draft.trim(), enabled)
     }}>
+      <div className="border-b-2 border-ink/20 pb-4">
+        <div className="flex items-center justify-between gap-3 mb-1">
+          <label htmlFor="detailed-mode" className="font-extrabold cursor-pointer">Detailed mode</label>
+          <button type="button" role="switch" id="detailed-mode" aria-checked={enabled}
+            onClick={() => setEnabled(!enabled)}
+            className="w-12 p-1 rounded-full border-2 border-ink aria-checked:bg-sesame cursor-pointer">
+            <span className={`block size-4 bg-ink rounded-full transition-transform ${enabled ? 'translate-x-5' : ''}`} />
+          </button>
+        </div>
+        <p className="text-sm">Show video chunk counts and save retrieved chunks and token usage with new answers on this browser.</p>
+      </div>
       <label htmlFor="byok-gemini-input" className="font-extrabold">Personal Gemini API key (optional)</label>
       <p>Use your own quota for chat, summaries and audio. Your key is saved only for this browser session.</p>
       <div className="flex items-center rounded-xl border-[3px] border-ink focus-within:ring-4 ring-sesame">
@@ -48,7 +61,7 @@ function SettingsForm({ apiKey, save, connected }: {
         </button>
       </div>
       <div className="flex flex-wrap justify-end gap-4 items-center pt-1">
-        {apiKey && <button type="button" onClick={() => save('')} className="cursor-pointer underline font-bold">Use server key</button>}
+        {apiKey && <button type="button" onClick={() => save('', enabled)} className="cursor-pointer underline font-bold">Use server key</button>}
         <StickerButton type="submit" variant="secondary" size="sm">Save settings</StickerButton>
       </div>
       <p className="border-t-2 border-ink/20 pt-4 text-sm">Server {connected ? 'connected' : 'connecting…'}</p>
@@ -62,6 +75,7 @@ export default function Studio({
   const [dialog, setDialog] = useState<'settings' | 'add' | null>(
     queue.jobs.length && input.error ? 'add' : null
   )
+  const [detailed, setDetailed] = useState(() => localStorage.getItem('yt_detailed_mode') === 'true')
   const [geminiApiKey, setGeminiApiKey] = useState(() => sessionStorage.getItem('yt_gemini_api_key') || '')
   const close = () => setDialog(null)
   const recent = queue.recentVideos.filter(id => !queue.jobs.some(job => job.id === id))
@@ -122,6 +136,7 @@ export default function Studio({
           <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.06fr)] lg:grid-rows-[auto_1fr] lg:gap-x-7 lg:gap-y-5">
             {list}
             <VideoWorkspace
+              detailed={detailed}
               queue={queue}
               videoId={queue.active.id}
               chats={chats}
@@ -139,7 +154,9 @@ export default function Studio({
       )}
       {dialog === 'settings' && (
         <StudioDialog title="Studio settings" onClose={close}>
-          <SettingsForm connected={connected} apiKey={geminiApiKey} save={key => {
+          <SettingsForm connected={connected} apiKey={geminiApiKey} detailed={detailed} save={(key, enabled) => {
+            setDetailed(enabled)
+            localStorage.setItem('yt_detailed_mode', String(enabled))
             if (key) sessionStorage.setItem('yt_gemini_api_key', key)
             else sessionStorage.removeItem('yt_gemini_api_key')
             setGeminiApiKey(key)

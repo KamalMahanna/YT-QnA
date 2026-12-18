@@ -60,28 +60,33 @@ class VideoTaskCoordinator:
         """Check status of a video from Redis, memory, Supabase, or Pinecone."""
         if self.redis_coordinator and self.redis_coordinator.is_configured:
             redis_status = await self.redis_coordinator.get_status(f"status:video:{video_id}")
-            if redis_status:
+            if redis_status and (redis_status.get("status") != STATUS_READY or "chunk_count" in redis_status):
                 return {"video_id": video_id, **redis_status}
 
         cached_status = self._statuses.get(video_id)
         if cached_status:
             return {"video_id": video_id, **cached_status}
 
-        if self.store and await asyncio.to_thread(self.store.video_exists, video_id):
-            self._statuses[video_id] = {"status": STATUS_READY}
-            return {"video_id": video_id, "status": STATUS_READY, "cached": True}
+        indexed = await self._indexed_status(video_id)
+        return indexed or {"video_id": video_id, "status": STATUS_NOT_INDEXED}
 
-        return {"video_id": video_id, "status": STATUS_NOT_INDEXED}
+    async def _indexed_status(self, video_id: str) -> dict[str, Any] | None:
+        if not self.store:
+            return None
+        count = await asyncio.to_thread(self.store.video_chunk_count, video_id)
+        if not count:
+            return None
+        ready = {"status": STATUS_READY, "chunk_count": count}
+        await self._set_job_status(video_id, ready)
+        return {"video_id": video_id, **ready, "cached": True}
 
     async def process_video(self, video_id: str, force: bool = False) -> dict[str, Any]:
         """Process video transcript and index into Pinecone, safely handling concurrent hits across workers."""
         if not self.store:
             raise RuntimeError("PineconeStore is not configured in VideoTaskCoordinator.")
 
-        if not force and await asyncio.to_thread(self.store.video_exists, video_id):
-            ready_status = {"status": STATUS_READY}
-            await self._set_job_status(video_id, ready_status)
-            return {"status": STATUS_READY, "video_id": video_id, "cached": True}
+        if not force and (indexed := await self._indexed_status(video_id)):
+            return indexed
 
         # Distributed Redis lock when configured; falls back cleanly to local asyncio.Lock
         redis_token: str | None = None
@@ -114,10 +119,8 @@ class VideoTaskCoordinator:
                 await self.redis_coordinator.release_lock(f"lock:video:{video_id}", redis_token)
 
     async def _run_ingestion(self, video_id: str, force: bool = False) -> dict[str, Any]:
-        if not force and await asyncio.to_thread(self.store.video_exists, video_id):
-            ready_status = {"status": STATUS_READY}
-            await self._set_job_status(video_id, ready_status)
-            return {"status": STATUS_READY, "video_id": video_id, "cached": True}
+        if not force and (indexed := await self._indexed_status(video_id)):
+            return indexed
 
         await self._set_job_status(
             video_id,

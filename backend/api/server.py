@@ -44,6 +44,7 @@ class ProcessVideoRequest(BaseModel):
 
 
 class ChatStreamRequest(BaseModel):
+    detailed: bool = False
     video_id: str | None = None
     video_ids: list[str] | None = None
     video_numbers: list[int] | None = None
@@ -212,6 +213,8 @@ def create_app(
                 or len(numbers) != len(ids) or len(set(numbers)) != len(ids) or min(numbers) < 1):
             raise HTTPException(status_code=422, detail="Select valid video sources.")
         options = {}
+        if req.detailed:
+            options["detailed"] = True
         if clean_key:
             options["api_key"] = clean_key
         if req.video_ids is not None:

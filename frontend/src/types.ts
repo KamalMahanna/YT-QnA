@@ -4,6 +4,15 @@ export interface SourceCitation {
   timestamp: string
   url: string
   snippet: string
+  video_id?: string
+  video_number?: number
+  text?: string
+}
+
+export interface TokenUsage {
+  prompt_token_count?: number
+  candidates_token_count?: number
+  total_token_count?: number
 }
 
 export interface ChatMessage {
@@ -12,6 +21,8 @@ export interface ChatMessage {
   text: string
   sourceIds?: string[]
   sources?: SourceCitation[]
+  cached?: boolean
+  usage?: TokenUsage
   createdAt: number
 }
 

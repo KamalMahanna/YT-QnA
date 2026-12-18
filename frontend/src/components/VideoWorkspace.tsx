@@ -13,6 +13,7 @@ function buildJsonHeaders(apiKey: string) {
 }
 
 interface VideoWorkspaceProps {
+  detailed: boolean
   chats: ReturnType<typeof useChatHistory>
   videoId: string
   queue: ReturnType<typeof useVideoQueue>
@@ -20,13 +21,28 @@ interface VideoWorkspaceProps {
   onAddVideos: (links?: string) => void
 }
 
-const VideoSummary = memo(function VideoSummary({ videoId, number, title, geminiApiKey, onSeek }: {
+const VideoSummary = memo(function VideoSummary({ videoId, number, title, detailed, chunkCount, geminiApiKey, onSeek }: {
   videoId: string
+  detailed: boolean
+  chunkCount?: number
   number: number
   title: string
   geminiApiKey: string
   onSeek: (seconds: number, id: string) => void
 }) {
+  const [restoredCount, setRestoredCount] = useState<number | null>()
+  useEffect(() => {
+    if (!detailed || chunkCount != null || restoredCount !== undefined) return
+    const controller = new AbortController()
+    fetch(`${BACKEND_URL}/api/video/status/${videoId}`, { signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (!controller.signal.aborted) setRestoredCount(data?.chunk_count ?? null)
+      })
+      .catch(() => { if (!controller.signal.aborted) setRestoredCount(null) })
+    return () => controller.abort()
+  }, [videoId, detailed, chunkCount, restoredCount])
+  const count = chunkCount ?? restoredCount
   const requests = useRef<AbortController | null>(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -107,8 +123,16 @@ const VideoSummary = memo(function VideoSummary({ videoId, number, title, gemini
 
   return (
     <div className="border-b-2 border-ink/20 last:border-none pb-4 last:pb-0">
-      {number > 0 && (
-        <p className="font-bold mb-2 text-sm">Video {number} · {title}</p>
+      {(number > 0 || detailed) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-sm font-bold">
+          <span className="min-w-0 flex-1">{number > 0 && `Video ${number} · `}{title}</span>
+          {detailed && (
+            <span className="bg-sesame rounded-lg border-2 border-ink px-2 py-0.5 text-xs tabular-nums">
+              {count === undefined ? 'Counting…' : count === null ? 'Count unavailable' :
+                `${count.toLocaleString()} ${count === 1 ? 'chunk' : 'chunks'}`}
+            </span>
+          )}
+        </div>
       )}
       <SummaryView
         summary={summary}
@@ -125,7 +149,7 @@ const VideoSummary = memo(function VideoSummary({ videoId, number, title, gemini
   )
 })
 
-export function VideoWorkspace({ chats, queue, videoId, geminiApiKey, onAddVideos }: VideoWorkspaceProps) {
+export function VideoWorkspace({ detailed, chats, queue, videoId, geminiApiKey, onAddVideos }: VideoWorkspaceProps) {
   const [seek, setSeek] = useState<{ id: string, seconds: number } | null>(null)
   useEffect(() => {
     if (seek && seek.id !== videoId) setSeek(null)
@@ -156,15 +180,18 @@ export function VideoWorkspace({ chats, queue, videoId, geminiApiKey, onAddVideo
 
       <div className="order-3 min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 bg-cream border-[3px] border-ink shadow-hard rounded-[20px] overflow-hidden flex flex-col h-[clamp(360px,calc(100svh-56.25vw-192px),600px)] lg:h-[clamp(555px,calc(100dvh-150px),800px)]">
         <ChatView
+          detailed={detailed}
           sourceCount={chats.sources.length}
           session={chats.session}
-          onSendMessage={text => chats.send(text, buildJsonHeaders(geminiApiKey))}
+          onSendMessage={text => chats.send(text, buildJsonHeaders(geminiApiKey), detailed)}
           onSeek={jump}
           onAddVideos={onAddVideos}
         >
           {queue.jobs.map((job, index) => job.status === 'ready' && (
             <VideoSummary
               key={job.id}
+              detailed={detailed}
+              chunkCount={job.chunk_count}
               videoId={job.id}
               number={queue.jobs.length > 1 ? index + 1 : 0}
               geminiApiKey={geminiApiKey}

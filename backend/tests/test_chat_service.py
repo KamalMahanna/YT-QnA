@@ -12,6 +12,48 @@ class TestChatService(unittest.IsolatedAsyncioTestCase):
     @patch("api.chat_service.genai.Client")
     @patch("api.chat_service.GeminiLLM")
     @patch("api.chat_service.Summarizer")
+    async def test_detailed_stream(self, _summary, _llm, client):
+        models = client.return_value.models
+        models.generate_content_stream.return_value = [
+            MagicMock(text="Answer", usage_metadata=None),
+            MagicMock(text="", usage_metadata=MagicMock(
+                prompt_token_count=123, candidates_token_count=32, total_token_count=165,
+            )),
+        ]
+        text = "A long chunk " * 25 + "with a final sentence."
+        self.mock_store.retrieve_documents.return_value = [{"start": 15, "text": text}]
+        service = ChatService(gemini_api_key="fake_key", store=self.mock_store)
+
+        async def stream(detailed):
+            return [json.loads(e[6:]) async for e in service.stream_rag_answer(
+                "Question", "abc", detailed=detailed, sources_by_number={2: "abc"}
+            )]
+
+        with self.assertLogs("api.chat_service", level="INFO") as logs:
+            regular = await stream(False)
+        output = "\n".join(logs.output)
+        for field in ("chunks_by_video={2: 1}", "prompt_token_count=123",
+                      "candidates_token_count=32", "total_token_count=165", "duration_ms="):
+            self.assertIn(field, output)
+        for private in ("Question", "A long chunk", "fake_key", "Answer"):
+            self.assertNotIn(private, output)
+        self.assertNotIn("text", regular[0]["sources"][0])
+        self.assertNotIn("usage", regular[-1])
+        models.get.assert_not_called()
+        events = await stream(True)
+        source = events[0]["sources"][0]
+        self.assertEqual(source["text"], text)
+        self.assertEqual(source["video_number"], 2)
+        self.assertIn(text, models.generate_content_stream.call_args.kwargs["config"].system_instruction)
+        self.assertEqual(events[-1]["usage"], {
+            "prompt_token_count": 123, "candidates_token_count": 32,
+            "total_token_count": 165,
+        })
+        models.get.assert_not_called()
+
+    @patch("api.chat_service.genai.Client")
+    @patch("api.chat_service.GeminiLLM")
+    @patch("api.chat_service.Summarizer")
     async def test_multi_video_evidence(self, _summary, _llm, client):
         store = self.mock_store
         store.embed_query_vector.return_value = [0.3]
@@ -126,7 +168,9 @@ class TestChatService(unittest.IsolatedAsyncioTestCase):
         }
 
         service = ChatService(gemini_api_key="fake_key", store=self.mock_store)
-        events = [e async for e in service.stream_rag_answer("Core conclusions?", "v123")]
+        with self.assertLogs("api.chat_service", level="INFO") as logs:
+            events = [e async for e in service.stream_rag_answer("Core conclusions?", "v123")]
+        self.assertIn("cached=true chunks=0", logs.output[-1])
 
         parsed = [json.loads(e[6:]) for e in events]
         self.assertEqual(parsed[0]["type"], "sources")

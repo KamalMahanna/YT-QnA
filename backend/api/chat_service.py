@@ -3,6 +3,8 @@ import json
 import logging
 import os
 import re
+import time
+import uuid
 from typing import Any, AsyncGenerator, Awaitable, Callable
 
 from google import genai
@@ -18,6 +20,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_RETRY_DELAY_SECONDS = 35.0
 DEFAULT_MAX_RETRIES = 3
 STREAM_BATCH_CHARS = 80
+CHAT_MODEL = "gemini-3.5-flash-lite"
 
 
 class GeminiServiceError(Exception):
@@ -189,6 +192,7 @@ class ChatService:
         n_results: int = 5,
         api_key: str | None = None,
         sources_by_number: dict[int, str] | None = None,
+        detailed: bool = False,
         get_summary: Callable[[str], Awaitable[str | None]] | None = None,
     ) -> AsyncGenerator[str, None]:
         """Stream conversational RAG response formatted as Server-Sent Events (SSE)."""
@@ -197,6 +201,12 @@ class ChatService:
 
         history = history or []
         videos = sources_by_number or {1: video_id}
+        request_id = uuid.uuid4().hex[:12]
+        started = time.monotonic()
+        logger.info(
+            "chat.start request_id=%s videos=%d history_messages=%d detailed=%s",
+            request_id, len(videos), len(history), detailed,
+        )
         multi = len(videos) > 1
         cacheable = not history and not multi
         custom_key = (api_key or "").strip() or None
@@ -204,6 +214,7 @@ class ChatService:
         try:
             client = self._client_for_key(custom_key)
         except GeminiServiceError as err:
+            logger.warning("chat.failed request_id=%s stage=client code=%s", request_id, err.code)
             yield f"data: {json.dumps({'type': 'error', 'code': err.code, 'error': err.message})}\n\n"
             return
 
@@ -222,16 +233,20 @@ class ChatService:
                         query_vector = vec
                 except Exception as err:
                     code, msg, _, _ = classify_gemini_error(err)
+                    logger.warning("chat.embedding_failed request_id=%s code=%s", request_id, code)
                     if code == "invalid_api_key":
                         yield f"data: {json.dumps({'type': 'error', 'code': code, 'error': msg})}\n\n"
                         return
-                    logger.warning("Query embedding for semantic cache failed: %s", err)
 
             if cacheable and query_vector:
                 search_fn = getattr(self.store, "search_semantic_cache", None)
                 if callable(search_fn):
                     cached = await asyncio.to_thread(search_fn, query_vector, video_id)
                     if isinstance(cached, dict) and cached.get("answer"):
+                        logger.info(
+                            "chat.complete request_id=%s cached=true chunks=0 duration_ms=%.0f",
+                            request_id, (time.monotonic() - started) * 1000,
+                        )
                         yield f"data: {json.dumps({'type': 'sources', 'sources': cached.get('sources', []), 'cached': True})}\n\n"
                         yield f"data: {json.dumps({'type': 'token', 'token': cached['answer']})}\n\n"
                         yield f"data: {json.dumps({'type': 'done', 'cached': True})}\n\n"
@@ -256,22 +271,29 @@ class ChatService:
                     try:
                         overview = await get_summary(vid)
                     except Exception:
-                        logger.warning("Saved summary unavailable for %s", vid)
+                        logger.warning("chat.summary_unavailable request_id=%s", request_id)
                 return chunks, overview
 
         try:
             groups = await asyncio.gather(*(retrieve(vid) for vid in videos.values()))
         except Exception as err:
             code, msg, _, _ = classify_gemini_error(err)
+            logger.warning("chat.failed request_id=%s stage=retrieval code=%s", request_id, code)
             yield f"data: {json.dumps({'type': 'error', 'code': code, 'error': msg})}\n\n"
             return
 
-        sections, sources = [], []
+        logger.info(
+            "chat.retrieved request_id=%s chunks_by_video=%s",
+            request_id, {n: len(group[0]) for n, group in zip(videos, groups)},
+        )
+        sections, sources, details = [], [], []
         for (number, vid), (chunks, overview) in zip(videos.items(), groups):
             text, citations = self.build_rag_context(chunks, vid)
-            for citation in citations:
+            for citation, chunk in zip(citations, chunks):
                 citation.update(source_idx=len(sources) + 1, video_id=vid, video_number=number)
                 sources.append(citation)
+                if detailed:
+                    details.append({**citation, "text": chunk.get("text", "").strip()})
             sections.append(f"Video {number} (ID {vid}):\n{text or 'No matching excerpts.'}")
             if overview:
                 sections.append(f"Video {number} overview: {overview[:max(1, 24000 // len(videos))]}")
@@ -284,7 +306,7 @@ class ChatService:
         )
 
         # 3. Emit sources first so the frontend can immediately render citations
-        yield f"data: {json.dumps({'type': 'sources', 'sources': sources})}\n\n"
+        yield f"data: {json.dumps({'type': 'sources', 'sources': details if detailed else sources})}\n\n"
 
         system_instruction = f"""Instructions:
 - Be helpful, structured, and answer questions concisely using clean Markdown (e.g. bold titles, bullet points).
@@ -317,7 +339,7 @@ Context:
             try:
                 stream = await asyncio.to_thread(
                     client.models.generate_content_stream,
-                    model="gemini-3.5-flash-lite",
+                    model=CHAT_MODEL,
                     contents=contents,
                     config=types.GenerateContentConfig(
                         system_instruction=system_instruction,
@@ -326,7 +348,15 @@ Context:
 
                 batch_buffer: list[str] = []
                 batch_chars = 0
+                usage = {}
                 for response_chunk in stream:
+                    if detailed or logger.isEnabledFor(logging.INFO):
+                        # The final event may carry usage without any answer text.
+                        metadata = getattr(response_chunk, "usage_metadata", None)
+                        for field in ("prompt_token_count", "candidates_token_count", "total_token_count"):
+                            count = getattr(metadata, field, None)
+                            if isinstance(count, int):
+                                usage[field] = count
                     token = response_chunk.text or ""
                     if not token:
                         continue
@@ -351,16 +381,30 @@ Context:
                             await asyncio.to_thread(
                                 store_fn, query, query_vector, video_id, full_answer, sources
                             )
-                        except Exception as err:
-                            logger.warning("Failed persisting semantic Q&A cache: %s", err)
+                        except Exception:
+                            logger.warning("chat.cache_write_failed request_id=%s", request_id)
 
-                yield f"data: {json.dumps({'type': 'done'})}\n\n"
+                logger.info(
+                    "chat.complete request_id=%s cached=false model=%s chunks=%d "
+                    "prompt_token_count=%s candidates_token_count=%s total_token_count=%s duration_ms=%.0f",
+                    request_id, CHAT_MODEL, len(sources), usage.get("prompt_token_count", "unknown"),
+                    usage.get("candidates_token_count", "unknown"), usage.get("total_token_count", "unknown"),
+                    (time.monotonic() - started) * 1000,
+                )
+                done: dict[str, Any] = {"type": "done"}
+                if detailed and usage:
+                    done["usage"] = usage
+                yield f"data: {json.dumps(done)}\n\n"
                 return
 
             except Exception as err:
                 code, message, _, retryable = classify_gemini_error(err)
                 if retryable and not emitted_any_token and attempt < self.max_retries:
                     wait_sec = self.retry_delay_seconds
+                    logger.warning(
+                        "chat.retry request_id=%s code=%s retry=%d delay_seconds=%s",
+                        request_id, code, attempt + 1, wait_sec,
+                    )
                     status_msg = (
                         f"Gemini rate limit reached — retrying in {int(round(wait_sec))}s "
                         f"(attempt {attempt + 1}/{self.max_retries})..."
@@ -376,7 +420,7 @@ Context:
                             yield ": keepalive\n\n"
                     continue
 
-                logger.exception("Error during Gemini stream (%s): %s", code, err)
+                logger.error("chat.failed request_id=%s stage=generation code=%s", request_id, code)
                 yield f"data: {json.dumps({'type': 'error', 'code': code, 'error': message})}\n\n"
                 return
 

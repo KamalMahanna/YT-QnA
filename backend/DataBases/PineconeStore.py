@@ -62,17 +62,21 @@ class PineconeStore:
 
     def video_exists(self, video_id: str) -> bool:
         """Check if transcript vectors for a given video_id exist in its namespace."""
+        return self.video_chunk_count(video_id) > 0
+
+    def video_chunk_count(self, video_id: str) -> int:
+        """Each transcript chunk has one vector in the video namespace."""
         try:
             stats = self.index.describe_index_stats()
             namespaces = getattr(stats, "namespaces", {}) or {}
             if video_id in namespaces:
                 ns_stat = namespaces[video_id]
                 count = getattr(ns_stat, "vector_count", 0) if not isinstance(ns_stat, dict) else ns_stat.get("vector_count", 0)
-                return count > 0
-            return False
+                return int(count)
+            return 0
         except Exception as e:
             logger.warning("Error checking index stats for video %s: %s", video_id, e)
-            return False
+            return 0
 
     def add_documents(
         self,

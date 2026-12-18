@@ -67,3 +67,24 @@ test('a session preserves source choices and citation targets independently of p
   assert.deepEqual(saved.videoIds, [second])
   assert.deepEqual(saved.messages[0].sourceIds, [first, second])
 })
+
+test('detailed answers retain usage even when chunks exceed storage capacity', () => {
+  const store = storage()
+  const answer = {
+    ...message('Answer', 2), role: 'model', usage: { prompt_token_count: 730 },
+    sources: [{ video_id: first, timestamp: '03:15', text: 'Full excerpt' }],
+  }
+  const chat = { id: 'yt_session_test', videoIds: [first], excluded: [], messages: [answer] }
+  assert.equal(saveChat(store, chat), true)
+  assert.deepEqual(readSessions(store), [chat])
+  const save = store.setItem
+  store.setItem = (key, value) => {
+    if (value.includes('Full excerpt')) throw new Error('Storage full')
+    save(key, value)
+  }
+  assert.equal(saveChat(store, chat), false)
+  const [restored] = readSessions(store)
+  assert.equal(restored.messages[0].text, 'Answer')
+  assert.equal(restored.messages[0].sources, undefined)
+  assert.deepEqual(restored.messages[0].usage, answer.usage)
+})

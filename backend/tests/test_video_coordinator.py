@@ -16,14 +16,16 @@ class TestVideoTaskCoordinator(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_video_already_exists(self):
-        self.mock_store.video_exists.return_value = True
+        self.mock_store.video_chunk_count.return_value = 187
         result = await self.coordinator.process_video("v123", force=False)
         self.assertEqual(result["status"], STATUS_READY)
         self.assertTrue(result.get("cached"))
+        self.assertEqual(result["chunk_count"], 187)
+        self.assertEqual((await self.coordinator.get_status("v123"))["chunk_count"], 187)
         self.mock_transcript.with_youtube_api.assert_not_called()
 
     async def test_process_video_success(self):
-        self.mock_store.video_exists.return_value = False
+        self.mock_store.video_chunk_count.return_value = 0
         self.mock_transcript.with_youtube_api.return_value = [
             {"text": "Intro text segment", "start": 0.0},
             {"text": "Second text segment", "start": 5.0},
@@ -37,7 +39,7 @@ class TestVideoTaskCoordinator(unittest.IsolatedAsyncioTestCase):
 
     async def test_concurrent_processing_lock(self):
         """Verify that a second concurrent request while first is running gets 'processing' status."""
-        self.mock_store.video_exists.return_value = False
+        self.mock_store.video_chunk_count.return_value = 0
 
         # Simulate a slow transcript fetch
         async def slow_fetch(vid):
@@ -68,7 +70,7 @@ class TestVideoTaskCoordinator(unittest.IsolatedAsyncioTestCase):
         self.assertIn(STATUS_PROCESSING, statuses)
 
     async def test_process_video_failure(self):
-        self.mock_store.video_exists.return_value = False
+        self.mock_store.video_chunk_count.return_value = 0
         self.mock_transcript.with_youtube_api.side_effect = Exception("Captions disabled")
         self.mock_transcript.with_whisper.side_effect = Exception("Whisper failed")
 
@@ -81,7 +83,7 @@ class TestVideoTaskCoordinator(unittest.IsolatedAsyncioTestCase):
         mock_redis.is_configured = True
         mock_redis.acquire_lock = AsyncMock(return_value="")
         mock_redis.release_lock = AsyncMock()
-        self.mock_store.video_exists.return_value = False
+        self.mock_store.video_chunk_count.return_value = 0
 
         coord = VideoTaskCoordinator(
             store=self.mock_store,
@@ -103,7 +105,7 @@ class TestVideoTaskCoordinator(unittest.IsolatedAsyncioTestCase):
         ]
         mock_supa.get_timeline = AsyncMock(return_value=long_timeline)
 
-        self.mock_store.video_exists.return_value = False
+        self.mock_store.video_chunk_count.return_value = 0
         self.mock_transcript.with_youtube_api.return_value = [
             {"text": "Hello world", "start": 0.0},
         ]

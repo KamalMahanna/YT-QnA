@@ -30,7 +30,9 @@ export function useChatHistory(queue: ReturnType<typeof useVideoQueue>) {
       for (const item of sessions) {
         const old = previous.current.find(other => other.id === item.id)
         if (old?.messages !== item.messages || old.videoIds !== item.videoIds || old.excluded !== item.excluded) {
-          saveChat(localStorage, item)
+          if (!saveChat(localStorage, item)) {
+            setStorageError('Limited browser storage. This chat was saved without the retrieved chunks.')
+          }
         }
       }
       previous.current = sessions
@@ -50,7 +52,7 @@ export function useChatHistory(queue: ReturnType<typeof useVideoQueue>) {
     }
   }
 
-  async function send(promptText: string, headers: Record<string, string>) {
+  async function send(promptText: string, headers: Record<string, string>, detailed: boolean) {
     if (!sources.length) return
     if (session?.streaming || !promptText.trim()) return
     const messages = session?.messages ?? []
@@ -88,6 +90,7 @@ export function useChatHistory(queue: ReturnType<typeof useVideoQueue>) {
         method: 'POST',
         headers,
         body: JSON.stringify({
+          detailed,
           video_ids: sources,
           video_numbers: sources.map(id => queue.jobs.findIndex(job => job.id === id) + 1),
           prompt: promptText,
@@ -114,6 +117,7 @@ export function useChatHistory(queue: ReturnType<typeof useVideoQueue>) {
       const decoder = new TextDecoder()
       let pending = ''
       let accumulatedText = ''
+      const diagnostics: Pick<ChatMessage, 'sources' | 'cached' | 'usage'> = {}
       let streamError: string | null = null
 
       while (true) {
@@ -128,7 +132,13 @@ export function useChatHistory(queue: ReturnType<typeof useVideoQueue>) {
           if (line.startsWith('data: ')) {
             try {
               const eventData = JSON.parse(line.slice(6))
-              if (eventData.type === 'status') {
+              if (detailed && eventData.type === 'sources') {
+                if (eventData.cached) diagnostics.cached = true
+                else diagnostics.sources = eventData.sources
+              } else if (detailed && eventData.type === 'done') {
+                if (eventData.cached) diagnostics.cached = true
+                if (eventData.usage) diagnostics.usage = eventData.usage
+              } else if (eventData.type === 'status') {
                 updateStream({ status: eventData.message || 'Retrying request...' })
               } else if (eventData.type === 'token') {
                 accumulatedText += eventData.token
@@ -148,6 +158,7 @@ export function useChatHistory(queue: ReturnType<typeof useVideoQueue>) {
       }
 
       const assistantMessage: ChatMessage = {
+        ...diagnostics,
         sourceIds: userMessage.sourceIds,
         id: `asst-${Date.now()}`,
         role: 'model',

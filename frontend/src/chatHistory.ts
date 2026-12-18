@@ -43,5 +43,14 @@ export function chatTitle(session: ChatSession) {
 }
 
 export function saveChat(storage: Storage, { id, videoIds, excluded, messages }: ChatSession) {
-  storage.setItem(id, JSON.stringify({ videoIds, excluded, messages }))
+  try {
+    storage.setItem(id, JSON.stringify({ videoIds, excluded, messages }))
+    return true
+  } catch (error) {
+    // Keep the conversation if the full retrieved text exceeds browser storage.
+    if (!messages.some(message => message.sources?.length)) throw error
+    const compact = messages.map(message => ({ ...message, sources: undefined }))
+    storage.setItem(id, JSON.stringify({ videoIds, excluded, messages: compact }))
+    return false
+  }
 }

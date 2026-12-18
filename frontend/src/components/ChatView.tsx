@@ -2,10 +2,12 @@ import React, { useState, useRef, useEffect } from 'react'
 import { ArrowUp } from 'lucide-react'
 import { videoRequest } from '../videos'
 import type { ChatSession } from '../chatHistory'
+import { AnswerDetails, ContextUsage } from './AnswerDetails'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { StickerLabel } from './StickerPrimitives'
 
 interface ChatViewProps {
+  detailed: boolean
   children: React.ReactNode
   sourceCount: number
   session?: ChatSession
@@ -15,6 +17,7 @@ interface ChatViewProps {
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
+  detailed,
   children,
   sourceCount,
   session,
@@ -98,9 +101,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
               {msg.role === 'user' ? (
                 <div className="whitespace-pre-wrap">{msg.text}</div>
               ) : (
-                <MarkdownRenderer content={msg.text} onSeek={citation(msg.sourceIds ?? session?.videoIds)} />
+                <>
+                  <MarkdownRenderer content={msg.text} onSeek={citation(msg.sourceIds ?? session?.videoIds)} />
+                  {detailed && <AnswerDetails message={msg} onSeek={onSeek} />}
+                </>
               )}
             </div>
+            {detailed && msg.role === 'model' && msg.usage?.candidates_token_count != null && (
+              <p className="mt-2 px-1 text-xs font-bold text-muted tabular-nums">
+                {msg.usage.candidates_token_count.toLocaleString()} output tokens
+              </p>
+            )}
           </div>
         ))}
 
@@ -142,7 +153,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {/* Bottom Attached Input Bar */}
       <form onSubmit={handleSubmit} className="p-3 sm:p-4 pt-1">
-        <div className="flex items-center p-1 bg-cream border-[3px] border-ink rounded-[14px] shadow-[4px_4px_0_#2B1608]">
+        <div className="relative flex items-center p-1 bg-cream border-[3px] border-ink rounded-[14px] shadow-[4px_4px_0_#2B1608]">
           <label htmlFor="chat-query-input" className="sr-only">
             Ask a question about this video
           </label>
@@ -163,6 +174,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             className="flex-1 min-w-0 bg-transparent text-base text-ink placeholder:text-muted/70 px-2 sm:px-3 py-2.5 rounded-l-[11px]"
           />
 
+          {detailed && <ContextUsage messages={messages} streaming={isStreaming} />}
           <button
             type="submit"
             disabled={!input.trim() || isStreaming || !sourceCount}

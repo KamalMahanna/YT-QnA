@@ -73,7 +73,7 @@ export default function Studio({
         setDialog(success ? null : 'add')
         return success
       }} />
-      {recent.length > 0 && (
+      {queue.jobs.length > 0 && recent.length > 0 && (
         <RecentVideos ids={recent} onSelect={id => {
           queue.addVideos([id], false, true)
           close()
@@ -117,6 +117,11 @@ export default function Studio({
               videoId={queue.active.id}
               chats={chats}
               geminiApiKey={geminiApiKey}
+              onNewChat={() => {
+                chats.select(null)
+                queue.startAnalysis([], false)
+                input.onChange('')
+              }}
               onAddVideos={links => {
                 if (!links || !input.onSubmit(links, false)) setDialog('add')
               }}

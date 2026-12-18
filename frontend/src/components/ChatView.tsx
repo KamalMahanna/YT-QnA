@@ -76,17 +76,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   return (
     <section aria-label="Video chat" className="h-full flex flex-col">
-      {session && (
-        <div className="flex justify-end px-4 pt-3 text-sm">
-          <button
-            className="flex shrink-0 items-center gap-1.5 font-extrabold hover:underline cursor-pointer py-1"
-            onClick={onNewChat}
-            title="Start a new chat and keep this one in History"
-          >
-            <SquarePen size={16} aria-hidden="true" /> New chat
-          </button>
-        </div>
-      )}
+      <div className="flex justify-end px-4 pt-3 text-sm">
+        <button
+          className="flex shrink-0 items-center gap-1.5 font-extrabold hover:underline cursor-pointer py-1"
+          onClick={onNewChat}
+          title="Start a new chat with no videos"
+        >
+          <SquarePen size={16} aria-hidden="true" /> New chat
+        </button>
+      </div>
       <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 wrap-anywhere">
         <div ref={summaries} className="space-y-5" onPlayCapture={event => {
           event.currentTarget.querySelectorAll('audio').forEach(player => {

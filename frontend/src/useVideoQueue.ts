@@ -73,7 +73,7 @@ export function useVideoQueue() {
   }, [jobs])
 
   function startAnalysis(ids: string[], force: boolean) {
-    // Home starts a separate batch. Discard late results from the previous one.
+    // Discard late results from the previous chat.
     for (const controller of running.current.values()) controller.abort()
     running.current.clear()
     setExcluded([])

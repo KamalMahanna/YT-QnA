@@ -2,25 +2,12 @@ import React from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Play } from 'lucide-react'
+import { formatTimestampsToLinks } from '../citations'
 
 interface MarkdownRendererProps {
   content: string
   onSeek: (seconds: number, videoNumber?: number) => void
   className?: string
-}
-
-function formatTimestampsToLinks(text: string): string {
-  const regex = /\[(?:Video\s+(\d+)\s*[·,:-]\s*)?(\d{1,2}:\d{2}(?::\d{2})?)\](?:\([^)]*\))?/gi
-  return text.replace(regex, (_match, number, ts) => {
-    const parts = ts.split(':').map(Number)
-    let sec = 0
-    if (parts.length === 2) {
-      sec = parts[0] * 60 + parts[1]
-    } else if (parts.length === 3) {
-      sec = parts[0] * 3600 + parts[1] * 60 + parts[2]
-    }
-    return number ? `[Video ${number} · ${ts}](#t=${sec}&v=${number})` : `[${ts}](#t=${sec})`
-  })
 }
 
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({

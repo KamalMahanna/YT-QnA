@@ -104,6 +104,18 @@ class TestServerEndpoints(unittest.TestCase):
         self.assertIn('"type": "sources"', body)
         self.assertIn('"token": "Apple"', body)
 
+    def test_selected_video_numbers(self):
+        async def fake_stream(**kwargs):
+            self.assertEqual(kwargs["sources_by_number"], {1: "first", 3: "third"})
+            yield 'data: {"type": "done"}\n\n'
+
+        self.mock_chat_service.stream_rag_answer = fake_stream
+        body = {"video_ids": ["first", "third"], "video_numbers": [1, 3], "prompt": "Compare"}
+        self.assertEqual(self.client.post("/api/chat/stream", json=body).status_code, 200)
+        for numbers in ([], [1, 1], [0, 3]):
+            body["video_numbers"] = numbers
+            self.assertEqual(self.client.post("/api/chat/stream", json=body).status_code, 422)
+
     def test_video_summary_success(self):
         self.mock_coordinator.get_video_chunks.return_value = ["chunk 1", "chunk 2"]
         self.mock_chat_service.generate_summary = AsyncMock(return_value="Summary text.")

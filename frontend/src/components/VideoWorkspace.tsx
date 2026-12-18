@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { memo, useState, useEffect, useRef, useCallback } from 'react'
 import { YouTubePlayer } from './YouTubePlayer'
 import { ChatView } from './ChatView'
 import { SummaryView } from './SummaryView'
 import type { useChatHistory } from '../useChatHistory'
-import { BACKEND_URL, fetchSummary } from '../videos'
+import type { useVideoQueue } from '../useVideoQueue'
+import { BACKEND_URL, fetchSummary, videoTitle } from '../videos'
 
 function buildJsonHeaders(apiKey: string) {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -14,25 +15,24 @@ function buildJsonHeaders(apiKey: string) {
 interface VideoWorkspaceProps {
   chats: ReturnType<typeof useChatHistory>
   videoId: string
-  active: boolean
-  readOnly: boolean
-  onTitle: (title: string) => void
+  queue: ReturnType<typeof useVideoQueue>
   geminiApiKey: string
   onAddVideos: (links?: string) => void
 }
 
-export function VideoWorkspace({
-  chats, videoId, active, readOnly, onTitle, geminiApiKey, onAddVideos,
-}: VideoWorkspaceProps) {
+const VideoSummary = memo(function VideoSummary({ videoId, number, title, geminiApiKey, onSeek }: {
+  videoId: string
+  number: number
+  title: string
+  geminiApiKey: string
+  onSeek: (seconds: number, id: string) => void
+}) {
   const requests = useRef<AbortController | null>(null)
   useEffect(() => {
     const controller = new AbortController()
     requests.current = controller
     return () => controller.abort()
   }, [])
-
-  const [seekTimestamp, setSeekTimestamp] = useState<number | null>(null)
-  const session = chats.activeFor(videoId)
 
   // Summary & TTS Audio state
   const [summary, setSummary] = useState(() => localStorage.getItem(`yt_summary_${videoId}`)?.trim() || null)
@@ -41,10 +41,6 @@ export function VideoWorkspace({
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null)
   const [isLoadingAudio, setIsLoadingAudio] = useState(false)
   const [audioError, setAudioError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!active) setSeekTimestamp(null)
-  }, [active])
 
   const generateSummary = useCallback(async (force: boolean) => {
     const signal = requests.current?.signal
@@ -70,11 +66,11 @@ export function VideoWorkspace({
   }, [videoId, geminiApiKey])
 
   useEffect(() => {
-    if (!active || readOnly || summary || isLoadingSummary || summaryError) return
+    if (summary || isLoadingSummary || summaryError) return
     // Defer until mount settles so Strict Mode doesn't start the same request twice.
     const timer = window.setTimeout(() => generateSummary(false), 0)
     return () => window.clearTimeout(timer)
-  }, [active, readOnly, summary, isLoadingSummary, summaryError, generateSummary])
+  }, [summary, isLoadingSummary, summaryError, generateSummary])
 
   // Fetch TTS Audio
   const handleFetchAudio = useCallback(async () => {
@@ -109,44 +105,74 @@ export function VideoWorkspace({
     }
   }, [summary, geminiApiKey, videoId])
 
-  if (!active) return null
+  return (
+    <div className="border-b-2 border-ink/20 last:border-none pb-4 last:pb-0">
+      {number > 0 && (
+        <p className="font-bold mb-2 text-sm">Video {number} · {title}</p>
+      )}
+      <SummaryView
+        summary={summary}
+        isLoadingSummary={isLoadingSummary}
+        summaryError={summaryError}
+        onGenerateSummary={generateSummary}
+        audioBlob={audioBlob}
+        isLoadingAudio={isLoadingAudio}
+        audioError={audioError}
+        onFetchAudio={handleFetchAudio}
+        onSeek={seconds => onSeek(seconds, videoId)}
+      />
+    </div>
+  )
+})
+
+export function VideoWorkspace({ chats, queue, videoId, geminiApiKey, onAddVideos }: VideoWorkspaceProps) {
+  const [seek, setSeek] = useState<{ id: string, seconds: number } | null>(null)
+  useEffect(() => {
+    if (seek && seek.id !== videoId) setSeek(null)
+  }, [videoId, seek])
+
+  const { jobs, selectVideo } = queue
+  const jump = useCallback((seconds: number, id = videoId) => {
+    if (!jobs.some(job => job.id === id && job.status === 'ready')) {
+      window.open(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}&t=${seconds}s`, '_blank', 'noopener')
+      return
+    }
+    selectVideo(id)
+    setSeek({ id, seconds })
+  }, [videoId, jobs, selectVideo])
 
   return (
     <>
       <div className="order-1 min-w-0 lg:col-start-1 lg:row-start-1">
         <YouTubePlayer
           videoId={videoId}
-          seekTimestamp={seekTimestamp}
+          seek={seek?.id === videoId ? seek : null}
           onPlayerReady={player => {
             const title = player.getVideoData?.().title
-            if (title) onTitle(title)
+            if (title) queue.setTitle(videoId, title)
           }}
         />
       </div>
 
       <div className="order-3 min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 bg-cream border-[3px] border-ink shadow-hard rounded-[20px] overflow-hidden flex flex-col h-[clamp(360px,calc(100svh-56.25vw-192px),600px)] lg:h-[clamp(555px,calc(100dvh-150px),800px)]">
         <ChatView
-          summaryPending={!readOnly && !summary && !summaryError}
-          session={session}
-          readOnly={readOnly}
-          onSendMessage={text => chats.send(videoId, text, buildJsonHeaders(geminiApiKey))}
-          onSeek={setSeekTimestamp}
-          onNewChat={() => chats.select(videoId, null)}
+          sourceCount={chats.sources.length}
+          session={chats.session}
+          onSendMessage={text => chats.send(text, buildJsonHeaders(geminiApiKey))}
+          onSeek={jump}
+          onNewChat={() => chats.select(null)}
           onAddVideos={onAddVideos}
         >
-          {!readOnly && (
-            <SummaryView
-              summary={summary}
-              isLoadingSummary={isLoadingSummary}
-              summaryError={summaryError}
-              onGenerateSummary={generateSummary}
-              audioBlob={audioBlob}
-              isLoadingAudio={isLoadingAudio}
-              audioError={audioError}
-              onFetchAudio={handleFetchAudio}
-              onSeek={setSeekTimestamp}
+          {queue.jobs.map((job, index) => job.status === 'ready' && (
+            <VideoSummary
+              key={job.id}
+              videoId={job.id}
+              number={queue.jobs.length > 1 ? index + 1 : 0}
+              geminiApiKey={geminiApiKey}
+              title={job.title || videoTitle(job.id) || job.id}
+              onSeek={jump}
             />
-          )}
+          ))}
         </ChatView>
       </div>
     </>

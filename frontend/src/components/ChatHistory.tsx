@@ -20,8 +20,7 @@ export function ChatHistory({ sessions, onClose, onResume, onRemove }: ChatHisto
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const query = search.trim().toLowerCase()
   const matches = sessions.filter(session => !query ||
-    session.videoId.toLowerCase().includes(query) ||
-    videoTitle(session.videoId)?.toLowerCase().includes(query) ||
+    session.videoIds.some(id => id.toLowerCase().includes(query) || videoTitle(id)?.toLowerCase().includes(query)) ||
     session.messages.some(message => message.text.toLowerCase().includes(query))
   )
 
@@ -75,7 +74,7 @@ export function ChatHistory({ sessions, onClose, onResume, onRemove }: ChatHisto
                       >
                         <span className="block font-extrabold text-base truncate">{title}</span>
                         <span className="block truncate text-sm font-semibold">
-                          {videoTitle(session.videoId) || `youtu.be/${session.videoId}`}
+                          {session.videoIds.map(id => videoTitle(id) || id).join(' · ')}
                         </span>
                         <span className="block text-xs text-muted">
                           {session.streaming ? 'Answering…' : lastActivity(session) ? dateFormat.format(lastActivity(session)) : 'Saved chat'}

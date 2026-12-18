@@ -7,20 +7,18 @@ import { StickerLabel } from './StickerPrimitives'
 
 interface ChatViewProps {
   children: React.ReactNode
-  summaryPending: boolean
+  sourceCount: number
   session?: ChatSession
-  readOnly: boolean
   onAddVideos: (links?: string) => void
   onSendMessage: (text: string) => void
-  onSeek: (seconds: number) => void
+  onSeek: (seconds: number, videoId?: string) => void
   onNewChat: () => void
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
   children,
-  summaryPending,
+  sourceCount,
   session,
-  readOnly,
   onAddVideos,
   onSendMessage,
   onSeek,
@@ -31,6 +29,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const streamingTokens = session?.tokens
   const streamingStatus = session?.status
   const [input, setInput] = useState('')
+  function citation(ids?: string[]) {
+    return (seconds: number, number?: number) => {
+      const id = number ? ids?.[number - 1] : ids?.find(Boolean)
+      if (!ids || id) onSeek(seconds, id)
+    }
+  }
   const messagesRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -41,11 +45,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
     // A late summary can push an already visible answer below the viewport.
     const container = messagesRef.current
     if (container) container.scrollTop = session?.messages.length ? container.scrollHeight : 0
-  }, [session?.messages, streamingTokens, summaryPending])
+  }, [session?.messages, streamingTokens])
+
+  const summaries = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const container = messagesRef.current
+    if (!container || !summaries.current || !session) return
+    let atBottom = true
+    const track = () => { atBottom = container.scrollHeight - container.clientHeight - container.scrollTop < 8 }
+    const observer = new ResizeObserver(() => {
+      if (atBottom) container.scrollTop = container.scrollHeight
+    })
+    observer.observe(summaries.current)
+    container.addEventListener('scroll', track)
+    return () => {
+      observer.disconnect()
+      container.removeEventListener('scroll', track)
+    }
+  }, [session?.id])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (input.trim() && !isStreaming) {
+    if (sourceCount && input.trim() && !isStreaming) {
       const links = videoRequest(input.trim())
       if (links !== null) onAddVideos(links)
       else onSendMessage(input.trim())
@@ -55,9 +76,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   return (
     <section aria-label="Video chat" className="h-full flex flex-col">
-      {readOnly ? (
-        <p role="status" className="px-4 pt-3 text-sm">You can continue this chat when the video is ready.</p>
-      ) : session && (
+      {session && (
         <div className="flex justify-end px-4 pt-3 text-sm">
           <button
             className="flex shrink-0 items-center gap-1.5 font-extrabold hover:underline cursor-pointer py-1"
@@ -69,7 +88,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       )}
       <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 wrap-anywhere">
-        {children}
+        <div ref={summaries} className="space-y-5" onPlayCapture={event => {
+          event.currentTarget.querySelectorAll('audio').forEach(player => {
+            if (player !== event.target) player.pause()
+          })
+        }}>
+          {children}
+        </div>
 
         {messages.map((msg) => (
           <div
@@ -86,7 +111,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               {msg.role === 'user' ? (
                 <div className="whitespace-pre-wrap">{msg.text}</div>
               ) : (
-                <MarkdownRenderer content={msg.text} onSeek={onSeek} />
+                <MarkdownRenderer content={msg.text} onSeek={citation(msg.sourceIds ?? session?.videoIds)} />
               )}
             </div>
           </div>
@@ -98,7 +123,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <div className="max-w-[88%] sm:max-w-[82%] rounded-[20px] border-[3px] border-ink bg-cream text-ink px-4 py-3 shadow-[4px_4px_0_#2B1608]">
               {streamingTokens ? (
                 <>
-                  <MarkdownRenderer content={streamingTokens} onSeek={onSeek} />
+                  <MarkdownRenderer content={streamingTokens} onSeek={citation(messages.at(-1)?.sourceIds)} />
                   <span
                     className="inline-block w-2.5 h-5 ml-1 bg-ink animate-stepped-blink align-middle"
                     aria-hidden="true"
@@ -129,7 +154,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       </div>
 
       {/* Bottom Attached Input Bar */}
-      <form hidden={readOnly} onSubmit={handleSubmit} className="p-3 sm:p-4 pt-1">
+      <form onSubmit={handleSubmit} className="p-3 sm:p-4 pt-1">
         <div className="flex items-center p-1 bg-cream border-[3px] border-ink rounded-[14px] shadow-[4px_4px_0_#2B1608]">
           <label htmlFor="chat-query-input" className="sr-only">
             Ask a question about this video
@@ -146,14 +171,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 setInput(text.replace(/\s+/g, ' ').trim())
               }
             }}
-            disabled={isStreaming}
-            placeholder={isStreaming ? 'Gemini is thinking...' : 'Ask about this video…'}
+            disabled={isStreaming || !sourceCount}
+            placeholder={isStreaming ? 'Gemini is thinking...' : !sourceCount ? 'Select a video to ask questions' : sourceCount === 1 ? 'Ask about one video…' : `Ask about ${sourceCount} videos…`}
             className="flex-1 min-w-0 bg-transparent text-base text-ink placeholder:text-muted/70 px-2 sm:px-3 py-2.5 rounded-l-[11px]"
           />
 
           <button
             type="submit"
-            disabled={!input.trim() || isStreaming}
+            disabled={!input.trim() || isStreaming || !sourceCount}
             className="grid place-items-center size-10 rounded-[10px] bg-ink text-cream hover:text-sesame disabled:opacity-50 enabled:cursor-pointer"
             aria-label="Send"
           >

@@ -10,6 +10,7 @@ export interface ChatMessage {
   id: string
   role: 'user' | 'model'
   text: string
+  sourceIds?: string[]
   sources?: SourceCitation[]
   createdAt: number
 }

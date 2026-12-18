@@ -5,13 +5,13 @@ import { Play } from 'lucide-react'
 
 interface MarkdownRendererProps {
   content: string
-  onSeek: (seconds: number) => void
+  onSeek: (seconds: number, videoNumber?: number) => void
   className?: string
 }
 
 function formatTimestampsToLinks(text: string): string {
-  const regex = /\[(\d{1,2}:\d{2}(?::\d{2})?)\](?:\([^)]*\))?/g
-  return text.replace(regex, (_match, ts) => {
+  const regex = /\[(?:Video\s+(\d+)\s*[·,:-]\s*)?(\d{1,2}:\d{2}(?::\d{2})?)\](?:\([^)]*\))?/gi
+  return text.replace(regex, (_match, number, ts) => {
     const parts = ts.split(':').map(Number)
     let sec = 0
     if (parts.length === 2) {
@@ -19,7 +19,7 @@ function formatTimestampsToLinks(text: string): string {
     } else if (parts.length === 3) {
       sec = parts[0] * 3600 + parts[1] * 60 + parts[2]
     }
-    return `[${ts}](#t=${sec})`
+    return number ? `[Video ${number} · ${ts}](#t=${sec}&v=${number})` : `[${ts}](#t=${sec})`
   })
 }
 
@@ -37,14 +37,14 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
         components={{
           a: ({ href, children }) => {
             if (href?.startsWith('#t=')) {
-              const seconds = parseInt(href.replace('#t=', ''), 10) || 0
+              const [seconds, number] = href.slice(3).split('&v=').map(Number)
               return (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
-                    onSeek(seconds)
+                    onSeek(seconds, number)
                   }}
                   className="inline-flex items-center gap-1 mx-1 px-2.5 py-0.5 rounded-[14px] bg-sesame hover:bg-paper border-[2px] border-ink text-ink text-[14px] font-extrabold tabular-nums align-middle cursor-pointer select-none transition-colors"
                   title={`Jump to video at ${children}`}

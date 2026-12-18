@@ -85,6 +85,8 @@ export default function Studio({
   const list = (
     <VideoList
       jobs={queue.jobs}
+      excluded={queue.excluded}
+      onToggle={queue.toggleSource}
       activeId={queue.active?.id}
       onSelect={queue.selectVideo}
       onRemove={queue.removeVideo}
@@ -110,21 +112,15 @@ export default function Studio({
         ) : (
           <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.06fr)] lg:grid-rows-[auto_1fr] lg:gap-x-7 lg:gap-y-5">
             {list}
-            {/* Background answers stay with their video. Only the active player is mounted. */}
-            {queue.jobs.filter(job => job.status === 'ready' || job.id === queue.active?.id).map(job => (
-              <VideoWorkspace
-                key={`${job.id}-${job.status === 'ready'}`}
-                readOnly={job.status !== 'ready'}
-                videoId={job.id}
-                chats={chats}
-                active={queue.active?.id === job.id}
-                onTitle={title => queue.setTitle(job.id, title)}
-                geminiApiKey={geminiApiKey}
-                onAddVideos={links => {
-                  if (!links || !input.onSubmit(links, false)) setDialog('add')
-                }}
-              />
-            ))}
+            <VideoWorkspace
+              queue={queue}
+              videoId={queue.active.id}
+              chats={chats}
+              geminiApiKey={geminiApiKey}
+              onAddVideos={links => {
+                if (!links || !input.onSubmit(links, false)) setDialog('add')
+              }}
+            />
           </div>
         )}
       </main>

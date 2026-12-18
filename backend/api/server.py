@@ -44,7 +44,9 @@ class ProcessVideoRequest(BaseModel):
 
 
 class ChatStreamRequest(BaseModel):
-    video_id: str
+    video_id: str | None = None
+    video_ids: list[str] | None = None
+    video_numbers: list[int] | None = None
     prompt: str
     history: list[dict[str, Any]] = []
 
@@ -204,19 +206,21 @@ def create_app(
         chat_svc = _get_chat_service(x_gemini_api_key)
         clean_key = (x_gemini_api_key or "").strip() or None
 
-        stream = (
-            chat_svc.stream_rag_answer(
-                query=req.prompt,
-                video_id=req.video_id,
-                history=req.history,
-                api_key=clean_key,
-            )
-            if clean_key
-            else chat_svc.stream_rag_answer(
-                query=req.prompt,
-                video_id=req.video_id,
-                history=req.history,
-            )
+        ids = req.video_ids if req.video_ids is not None else ([req.video_id] if req.video_id else [])
+        numbers = req.video_numbers if req.video_numbers is not None else list(range(1, len(ids) + 1))
+        if (not ids or not all(ids) or len(set(ids)) != len(ids)
+                or len(numbers) != len(ids) or len(set(numbers)) != len(ids) or min(numbers) < 1):
+            raise HTTPException(status_code=422, detail="Select valid video sources.")
+        options = {}
+        if clean_key:
+            options["api_key"] = clean_key
+        if req.video_ids is not None:
+            options["sources_by_number"] = dict(zip(numbers, ids))
+            supa = app.state.supabase_store
+            if len(ids) > 1 and supa and supa.is_configured:
+                options["get_summary"] = supa.get_summary
+        stream = chat_svc.stream_rag_answer(
+            query=req.prompt, video_id=ids[0], history=req.history, **options,
         )
 
         return StreamingResponse(

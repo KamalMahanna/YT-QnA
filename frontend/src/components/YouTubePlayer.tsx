@@ -3,7 +3,7 @@ import React, { useEffect, useRef } from 'react'
 interface YouTubePlayerProps {
   videoId: string
   onPlayerReady?: (player: any) => void
-  seekTimestamp?: number | null
+  seek?: { seconds: number } | null
 }
 
 declare global {
@@ -16,9 +16,10 @@ declare global {
 export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
   videoId,
   onPlayerReady,
-  seekTimestamp,
+  seek,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null)
+  const pending = useRef(seek)
   const playerRef = useRef<any>(null)
   useEffect(() => {
     if (!window.YT && !document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
@@ -54,6 +55,11 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
         },
         events: {
           onReady: (event: any) => {
+            if (pending.current) {
+              event.target.seekTo(pending.current.seconds, true)
+              event.target.playVideo()
+              pending.current = null
+            }
             if (onPlayerReady) onPlayerReady(event.target)
           },
         },
@@ -80,15 +86,13 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
   }, [videoId])
 
   useEffect(() => {
-    if (seekTimestamp !== null && seekTimestamp !== undefined && playerRef.current && playerRef.current.seekTo) {
-      try {
-        playerRef.current.seekTo(seekTimestamp, true)
-        playerRef.current.playVideo()
-      } catch {
-        // ignore
-      }
+    pending.current = seek
+    if (seek && playerRef.current?.seekTo) {
+      playerRef.current.seekTo(seek.seconds, true)
+      playerRef.current.playVideo()
+      pending.current = null
     }
-  }, [seekTimestamp])
+  }, [seek])
 
   return (
     <div className="w-full p-[6px] bg-cream rounded-[20px] border-[3px] border-ink shadow-[4px_4px_0_#2B1608]">

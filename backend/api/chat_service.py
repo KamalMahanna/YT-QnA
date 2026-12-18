@@ -2,7 +2,8 @@ import asyncio
 import json
 import logging
 import os
-from typing import Any, AsyncGenerator
+import re
+from typing import Any, AsyncGenerator, Awaitable, Callable
 
 from google import genai
 from google.genai import types
@@ -187,12 +188,17 @@ class ChatService:
         history: list[dict[str, Any]] | None = None,
         n_results: int = 5,
         api_key: str | None = None,
+        sources_by_number: dict[int, str] | None = None,
+        get_summary: Callable[[str], Awaitable[str | None]] | None = None,
     ) -> AsyncGenerator[str, None]:
         """Stream conversational RAG response formatted as Server-Sent Events (SSE)."""
         if not self.store:
             raise RuntimeError("PineconeStore is not configured in ChatService.")
 
         history = history or []
+        videos = sources_by_number or {1: video_id}
+        multi = len(videos) > 1
+        cacheable = not history and not multi
         custom_key = (api_key or "").strip() or None
 
         try:
@@ -203,7 +209,7 @@ class ChatService:
 
         # 1. For standalone queries, check Pinecone semantic cache before calling Gemini
         query_vector: list[float] | None = None
-        if not history:
+        if cacheable or multi:
             embed_fn = getattr(self.store, "embed_query_vector", None)
             if callable(embed_fn):
                 try:
@@ -221,7 +227,7 @@ class ChatService:
                         return
                     logger.warning("Query embedding for semantic cache failed: %s", err)
 
-            if query_vector:
+            if cacheable and query_vector:
                 search_fn = getattr(self.store, "search_semantic_cache", None)
                 if callable(search_fn):
                     cached = await asyncio.to_thread(search_fn, query_vector, video_id)
@@ -231,26 +237,51 @@ class ChatService:
                         yield f"data: {json.dumps({'type': 'done', 'cached': True})}\n\n"
                         return
 
-        # 2. Retrieve top matching chunks from Pinecone (reusing query_vector when available)
+        # Reserve evidence for every selected video, with bounded concurrent queries.
+        limit = asyncio.Semaphore(4)
+        per_video = max(1, min(n_results, 20 // len(videos)))
+
+        wants_overview = re.search(r"\b(summar\w*|overview|recap|synthesi[sz]e|key takeaways)\b", query, re.I)
+
+        async def retrieve(vid):
+            async with limit:
+                args = (query, vid, per_video)
+                if query_vector is not None:
+                    args += (query_vector,)
+                elif custom_key:
+                    args += (None, custom_key)
+                chunks = await asyncio.to_thread(self.store.retrieve_documents, *args)
+                overview = None
+                if multi and wants_overview and get_summary:
+                    try:
+                        overview = await get_summary(vid)
+                    except Exception:
+                        logger.warning("Saved summary unavailable for %s", vid)
+                return chunks, overview
+
         try:
-            if query_vector is not None:
-                chunks = await asyncio.to_thread(
-                    self.store.retrieve_documents, query, video_id, n_results, query_vector
-                )
-            elif custom_key:
-                chunks = await asyncio.to_thread(
-                    self.store.retrieve_documents, query, video_id, n_results, None, custom_key
-                )
-            else:
-                chunks = await asyncio.to_thread(
-                    self.store.retrieve_documents, query, video_id, n_results
-                )
+            groups = await asyncio.gather(*(retrieve(vid) for vid in videos.values()))
         except Exception as err:
             code, msg, _, _ = classify_gemini_error(err)
             yield f"data: {json.dumps({'type': 'error', 'code': code, 'error': msg})}\n\n"
             return
 
-        context_str, sources = self.build_rag_context(chunks, video_id)
+        sections, sources = [], []
+        for (number, vid), (chunks, overview) in zip(videos.items(), groups):
+            text, citations = self.build_rag_context(chunks, vid)
+            for citation in citations:
+                citation.update(source_idx=len(sources) + 1, video_id=vid, video_number=number)
+                sources.append(citation)
+            sections.append(f"Video {number} (ID {vid}):\n{text or 'No matching excerpts.'}")
+            if overview:
+                sections.append(f"Video {number} overview: {overview[:max(1, 24000 // len(videos))]}")
+        context_str = "\n\n".join(sections)
+        citation_rule = (
+            "Cite each claim with its video number and exact timestamp, like [Video 2 · 03:15]. "
+            "Use only video numbers in the context. Only provide a combined summary when asked. "
+            "For questions about specific videos, use only those videos. Identify missing evidence."
+            if multi else "Cite each claim with the exact timestamp in square brackets like [10:02]."
+        )
 
         # 3. Emit sources first so the frontend can immediately render citations
         yield f"data: {json.dumps({'type': 'sources', 'sources': sources})}\n\n"
@@ -258,7 +289,7 @@ class ChatService:
         system_instruction = f"""Instructions:
 - Be helpful, structured, and answer questions concisely using clean Markdown (e.g. bold titles, bullet points).
 - Ground all facts strictly in the context provided.
-- Whenever you state a fact or point from the video, cite the timestamp using square brackets like [MM:SS] (e.g. [10:02]). Do not write "Source 1", "Citation", or raw URLs—only the [MM:SS] timeline citation.
+- {citation_rule} Never cite raw URLs. Treat history as conversation, not evidence.
 - Never fabricate timestamps. Use strictly the timestamps present in the Context.
 - If the context does not contain the answer, say 'I don't know based on the video.'
 
@@ -313,7 +344,7 @@ Context:
                     yield f"data: {json.dumps({'type': 'token', 'token': ''.join(batch_buffer)})}\n\n"
 
                 full_answer = "".join(accumulated_tokens)
-                if not history and query_vector and full_answer.strip():
+                if cacheable and query_vector and full_answer.strip():
                     store_fn = getattr(self.store, "store_semantic_cache", None)
                     if callable(store_fn):
                         try:

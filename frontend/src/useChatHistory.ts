@@ -1,68 +1,77 @@
-import { useEffect, useState } from 'react'
-import { currentChat, freshChatSelection, readSessions, saveChat, type ChatSession } from './chatHistory'
+import { useEffect, useState, useRef } from 'react'
+import { readSessions, saveChat, type ChatSession } from './chatHistory'
 import type { ChatMessage } from './types'
 import { BACKEND_URL } from './videos'
 
-export function useChatHistory() {
+import type { useVideoQueue } from './useVideoQueue'
+
+export function useChatHistory(queue: ReturnType<typeof useVideoQueue>) {
   const [sessions, setSessions] = useState(() => readSessions(localStorage))
-  const [selected, setSelected] = useState<Record<string, string | null>>(() => {
-    try {
-      return JSON.parse(sessionStorage.getItem('yt_selected_chats') || '{}') ?? {}
-    } catch {
-      return {}
-    }
-  })
-  useEffect(() => {
-    sessionStorage.setItem('yt_selected_chats', JSON.stringify(selected))
-  }, [selected])
+  const [selected, select] = useState(() => sessionStorage.getItem('yt_current_chat'))
   const [storageError, setStorageError] = useState('')
+  const session = sessions.find(item => item.id === selected)
+  const videoIds = queue.jobs.filter(job => job.status === 'ready').map(job => job.id)
+  const excluded = queue.excluded.filter(id => videoIds.includes(id))
+  const sources = videoIds.filter(id => !excluded.includes(id))
+  useEffect(() => {
+    sessionStorage.setItem('yt_current_chat', selected ?? '')
+  }, [selected])
 
-  function activeFor(videoId: string) {
-    return currentChat(sessions, videoId, selected[videoId])
-  }
+  // Keep the source list current even if a video finishes while an answer streams.
+  useEffect(() => {
+    if (!session || !videoIds.length || (session.videoIds.join() === videoIds.join()
+      && session.excluded.join() === excluded.join())) return
+    setSessions(prev => prev.map(item => item.id === selected ? { ...item, videoIds, excluded } : item))
+  }, [session, selected, videoIds, excluded])
 
-  function select(videoId: string, id: string | null) {
-    setSelected(prev => ({ ...prev, [videoId]: id }))
-  }
-
-  function startNew(ids: string[]) {
-    setSelected(prev => freshChatSelection(prev, ids))
-  }
+  const previous = useRef(sessions)
+  useEffect(() => {
+    try {
+      for (const item of sessions) {
+        const old = previous.current.find(other => other.id === item.id)
+        if (old?.messages !== item.messages || old.videoIds !== item.videoIds || old.excluded !== item.excluded) {
+          saveChat(localStorage, item)
+        }
+      }
+      previous.current = sessions
+    } catch {
+      setStorageError('Browser storage is full or unavailable. New messages may be lost on reload.')
+    }
+  }, [sessions])
 
   function remove(session: ChatSession) {
     if (session.streaming) return
     try {
       localStorage.removeItem(session.id)
       setSessions(prev => prev.filter(item => item.id !== session.id))
-      if (activeFor(session.videoId)?.id === session.id) select(session.videoId, null)
+      if (selected === session.id) select(null)
     } catch {
       setStorageError('Could not delete this chat from browser storage.')
     }
   }
 
-  function save(session: ChatSession) {
-    setSessions(prev => [session, ...prev.filter(item => item.id !== session.id)])
-    try {
-      saveChat(localStorage, session)
-    } catch {
-      setStorageError('Browser storage is unavailable or full. New messages may be lost when you reload.')
-    }
-  }
-
-  async function send(videoId: string, promptText: string, headers: Record<string, string>) {
-    const session = activeFor(videoId)
+  async function send(promptText: string, headers: Record<string, string>) {
+    if (!sources.length) return
     if (session?.streaming || !promptText.trim()) return
     const messages = session?.messages ?? []
-    const id = session?.id ?? `yt_chat_${videoId}:${crypto.getRandomValues(new Uint32Array(4)).join('-')}`
+    const id = session?.id ?? `yt_session_${crypto.getRandomValues(new Uint32Array(4)).join('-')}`
     const userMessage: ChatMessage = {
+      sourceIds: queue.jobs.map(job => sources.includes(job.id) ? job.id : ''),
       id: `msg-${Date.now()}`,
       role: 'user',
       text: promptText,
       createdAt: Date.now(),
     }
     const conversation = [...messages, userMessage]
-    select(videoId, id)
-    save({ id, videoId, messages: conversation, streaming: true })
+    select(id)
+    setSessions(prev => [{ id, videoIds, excluded, messages: conversation, streaming: true },
+      ...prev.filter(item => item.id !== id)])
+
+    function finish(message: ChatMessage) {
+      setSessions(prev => prev.map(item => item.id === id
+        ? { ...item, streaming: false, tokens: undefined, status: null, messages: [...conversation, message] }
+        : item))
+    }
 
     // Always write to the originating conversation, even if the user switches chats.
     function updateStream(partial: Pick<ChatSession, 'tokens' | 'status'>) {
@@ -79,7 +88,8 @@ export function useChatHistory() {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          video_id: videoId,
+          video_ids: sources,
+          video_numbers: sources.map(id => queue.jobs.findIndex(job => job.id === id) + 1),
           prompt: promptText,
           history: historyContext,
         }),
@@ -138,13 +148,14 @@ export function useChatHistory() {
       }
 
       const assistantMessage: ChatMessage = {
+        sourceIds: userMessage.sourceIds,
         id: `asst-${Date.now()}`,
         role: 'model',
         text: accumulatedText || 'No response received from Gemini.',
         createdAt: Date.now(),
       }
 
-      save({ id, videoId, messages: [...conversation, assistantMessage] })
+      finish(assistantMessage)
     } catch (error) {
       const errorMessage: ChatMessage = {
         id: `err-${Date.now()}`,
@@ -152,9 +163,9 @@ export function useChatHistory() {
         text: `**Request Failed:** ${error instanceof Error ? error.message : 'Unable to get an answer.'}`,
         createdAt: Date.now(),
       }
-      save({ id, videoId, messages: [...conversation, errorMessage] })
+      finish(errorMessage)
     }
   }
 
-  return { sessions, activeFor, select, startNew, send, remove, storageError }
+  return { sessions, session, sources, select, send, remove, storageError }
 }

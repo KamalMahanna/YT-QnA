@@ -14,7 +14,7 @@ const Studio = lazy(() => import('./components/Studio'))
 export function App() {
   const { inStudio, navigate } = useNavigation()
   const queue = useVideoQueue()
-  const chats = useChatHistory()
+  const chats = useChatHistory(queue)
   const [historyOpen, setHistoryOpen] = useState(false)
   const openHistory = () => setHistoryOpen(true)
   const [draft, setDraft] = useState('')
@@ -58,7 +58,7 @@ export function App() {
         queue.addVideos(ids, force)
       } else {
         queue.startAnalysis(ids, force)
-        chats.startNew(ids)
+        chats.select(null)
         navigate('/studio')
       }
       return !invalid.length
@@ -98,8 +98,8 @@ export function App() {
             onClose={() => setHistoryOpen(false)}
             onRemove={chats.remove}
             onResume={session => {
-              chats.select(session.videoId, session.id)
-              queue.restoreVideo(session.videoId)
+              chats.select(session.id)
+              queue.restoreVideos(session.videoIds, session.excluded)
               setHistoryOpen(false)
               if (!inStudio) navigate('/studio')
             }}

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chatTitle, currentChat, freshChatSelection, readSessions, saveChat } from '../src/chatHistory.ts'
+import { chatTitle, readSessions, saveChat } from '../src/chatHistory.ts'
 
 const first = 'zjkBMFhNj_g'
 const second = 'HeQX2HjkcNo'
@@ -25,14 +25,14 @@ test('legacy video chats remain available even outside recent videos', () => {
   store.setItem('yt_summary_' + first, 'a summary')
   const chats = readSessions(store)
   assert.equal(chats.length, 1)
-  assert.equal(chats[0].videoId, first)
+  assert.deepEqual(chats[0].videoIds, [first])
   assert.equal(chatTitle(chats[0]), 'Original question')
 })
 
-test('chats are newest first and each selection is scoped to one video', () => {
+test('chats are newest first and retain distinct sources', () => {
   const store = storage()
   const session = (videoId, id, time) => ({
-    id: `yt_chat_${videoId}:${id}`, videoId, messages: [message(id, time)],
+    id: `yt_chat_${videoId}:${id}`, videoIds: [videoId], excluded: [], messages: [message(id, time)],
   })
   const a = session(first, 'intro', 1)
   const b = session(first, 'examples', 3)
@@ -40,11 +40,6 @@ test('chats are newest first and each selection is scoped to one video', () => {
   for (const chat of [a, b, c]) saveChat(store, chat)
   const chats = readSessions(store)
   assert.deepEqual(chats, [b, c, a])
-  assert.deepEqual(currentChat(chats, first), b)
-  assert.deepEqual(currentChat(chats, first, a.id), a)
-  assert.deepEqual(currentChat(chats, second, a.id), c)
-  assert.equal(currentChat(chats, first, null), undefined)
-
   a.messages.push(message('Follow-up', 4))
   saveChat(store, a)
   assert.deepEqual(readSessions(store), [a, b, c])
@@ -54,24 +49,21 @@ test('chats are newest first and each selection is scoped to one video', () => {
 
 test('saving a conversation does not persist transient stream state', () => {
   const store = storage()
-  const chat = { id: 'yt_chat_' + first, videoId: first, messages: [message('Why?', 1)] }
+  const chat = { id: 'yt_chat_' + first, videoIds: [first], excluded: [], messages: [message('Why?', 1)] }
   saveChat(store, { ...chat, streaming: true, tokens: 'partial answer' })
   assert.deepEqual(readSessions(store), [chat])
 })
 
-test('fresh analysis ignores selected and implicit chats without losing history', () => {
+test('a session preserves source choices and citation targets independently of playback', () => {
   const store = storage()
-  const sessions = [first, second].map((videoId, index) => ({
-    id: `yt_chat_${videoId}`, videoId, messages: [message('Old question', 2 - index)],
-  }))
-  for (const session of sessions) saveChat(store, session)
-  const previous = { [first]: sessions[0].id, other: 'keep' }
-  const selected = freshChatSelection(previous, [first, second])
-
-  for (const id of [first, second]) {
-    assert.equal(currentChat(sessions, id, selected[id]), undefined)
+  const chat = {
+    id: 'yt_session_123', videoIds: [first, second], excluded: [first],
+    messages: [{ ...message('Compare', 1), sourceIds: [first, second] }],
   }
-  assert.equal(selected.other, 'keep')
-  assert.deepEqual(readSessions(store), sessions)
-  assert.equal(currentChat(sessions, first, previous[first]), sessions[0])
+  saveChat(store, chat)
+  assert.deepEqual(readSessions(store), [chat])
+  saveChat(store, { ...chat, videoIds: [second], excluded: [] })
+  const [saved] = readSessions(store)
+  assert.deepEqual(saved.videoIds, [second])
+  assert.deepEqual(saved.messages[0].sourceIds, [first, second])
 })

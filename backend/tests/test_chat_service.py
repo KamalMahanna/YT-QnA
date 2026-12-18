@@ -1,6 +1,6 @@
 import json
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from api.chat_service import ChatService
 
@@ -8,6 +8,39 @@ from api.chat_service import ChatService
 class TestChatService(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.mock_store = MagicMock()
+
+    @patch("api.chat_service.genai.Client")
+    @patch("api.chat_service.GeminiLLM")
+    @patch("api.chat_service.Summarizer")
+    async def test_multi_video_evidence(self, _summary, _llm, client):
+        store = self.mock_store
+        store.embed_query_vector.return_value = [0.3]
+        store.retrieve_documents.side_effect = lambda q, vid, n, vec: [
+            {"start": 12, "text": f"Excerpt from {vid}"}
+        ]
+        service = ChatService(gemini_api_key="fake_key", store=store)
+        events = [json.loads(e[6:]) async for e in service.stream_rag_answer(
+            "Compare", "abc", sources_by_number={1: "abc", 3: "xyz"}
+        )]
+        store.embed_query_vector.assert_called_once_with("Compare")
+        store.retrieve_documents.assert_any_call("Compare", "abc", 5, [0.3])
+        store.retrieve_documents.assert_any_call("Compare", "xyz", 5, [0.3])
+        store.search_semantic_cache.assert_not_called()
+        store.store_semantic_cache.assert_not_called()
+        self.assertEqual([(s["video_number"], s["video_id"]) for s in events[0]["sources"]],
+                         [(1, "abc"), (3, "xyz")])
+        prompt = client.return_value.models.generate_content_stream.call_args.kwargs["config"].system_instruction
+        self.assertIn("Excerpt from abc", prompt)
+        self.assertIn("Excerpt from xyz", prompt)
+
+        cached = AsyncMock(return_value="Saved overview")
+        for question in ("Compare", "Give a combined summary"):
+            _ = [e async for e in service.stream_rag_answer(
+                question, "abc", sources_by_number={1: "abc", 3: "xyz"}, get_summary=cached
+            )]
+            prompt = client.return_value.models.generate_content_stream.call_args.kwargs["config"].system_instruction
+            self.assertEqual(prompt.count("Saved overview"), 0 if question == "Compare" else 2)
+        self.assertEqual(cached.await_count, 2)
 
     @patch("api.chat_service.genai.Client")
     @patch("api.chat_service.GeminiLLM")

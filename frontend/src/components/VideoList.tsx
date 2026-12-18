@@ -5,6 +5,8 @@ import { StickerButton } from './StickerPrimitives'
 
 interface VideoListProps {
   jobs: VideoJob[]
+  excluded: string[]
+  onToggle: (id: string) => void
   activeId?: string
   onSelect: (id: string) => void
   onRetry: (job: VideoJob) => void
@@ -48,7 +50,7 @@ export function RecentVideos({ ids, onSelect }: { ids: string[], onSelect: (id: 
   )
 }
 
-export function VideoList({ jobs, activeId, onSelect, onRetry, onRemove, onAdd }: VideoListProps) {
+export function VideoList({ jobs, excluded, onToggle, activeId, onSelect, onRetry, onRemove, onAdd }: VideoListProps) {
   const listRef = useRef<HTMLUListElement>(null)
   const selectedRef = useRef<HTMLLIElement>(null)
   const [expanded, setExpanded] = useState(false)
@@ -114,6 +116,13 @@ export function VideoList({ jobs, activeId, onSelect, onRetry, onRemove, onAdd }
                 selected ? 'bg-ink text-cream' : 'bg-cream'
               }`}
             >
+              {job.status === 'ready' && (ready > 1 || excluded.includes(job.id)) && (
+                <label className="pl-3 pr-1 py-3 cursor-pointer" title="Use this video in answers">
+                  <input type="checkbox" aria-label={`Include video ${index + 1} in answers`}
+                    className="block size-4 cursor-pointer accent-sesame"
+                    checked={!excluded.includes(job.id)} onChange={() => onToggle(job.id)} />
+                </label>
+              )}
               <button
                 type="button"
                 title={name}
@@ -127,7 +136,7 @@ export function VideoList({ jobs, activeId, onSelect, onRetry, onRemove, onAdd }
               >
                 <Thumbnail id={job.id} />
                 <span className="min-w-0 font-bold text-sm sm:text-base">
-                  <span className="block truncate">{name}</span>
+                  <span className="block truncate">{jobs.length > 1 && !name.startsWith('Video ') ? `${index + 1}. ` : ''}{name}</span>
                   {job.status === 'processing' && <span className="flex items-center gap-1.5 text-sm"><LoaderCircle size={14} className="motion-safe:animate-spin" />Preparing transcript…</span>}
                   {job.status === 'queued' && <span className="text-sm">Queued</span>}
                   {job.status === 'failed' && <span className="flex items-center gap-1 text-sm"><CircleAlert size={14} />Failed</span>}

@@ -1,16 +1,15 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { YouTubePlayer } from './YouTubePlayer'
 import { ChatView } from './ChatView'
 import { SummaryView } from './SummaryView'
 import type { useChatHistory } from '../useChatHistory'
-import type { StudioTab } from '../types'
-import { BACKEND_URL } from '../videos'
-import { MessageSquare, FileText } from 'lucide-react'
+import { BACKEND_URL, fetchSummary } from '../videos'
 
-const views = [
-  { id: 'chat', label: 'Chat', icon: MessageSquare },
-  { id: 'summary', label: 'Summary', icon: FileText },
-] as const
+function buildJsonHeaders(apiKey: string) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (apiKey.trim()) headers['X-Gemini-Api-Key'] = apiKey.trim()
+  return headers
+}
 
 interface VideoWorkspaceProps {
   chats: ReturnType<typeof useChatHistory>
@@ -18,14 +17,12 @@ interface VideoWorkspaceProps {
   active: boolean
   readOnly: boolean
   onTitle: (title: string) => void
-  activeTab: StudioTab
-  setActiveTab: (tab: StudioTab) => void
   geminiApiKey: string
   onAddVideos: (links?: string) => void
 }
 
 export function VideoWorkspace({
-  chats, videoId, active, readOnly, onTitle, activeTab, setActiveTab, geminiApiKey, onAddVideos,
+  chats, videoId, active, readOnly, onTitle, geminiApiKey, onAddVideos,
 }: VideoWorkspaceProps) {
   const requests = useRef<AbortController | null>(null)
   useEffect(() => {
@@ -38,58 +35,49 @@ export function VideoWorkspace({
   const session = chats.activeFor(videoId)
 
   // Summary & TTS Audio state
-  const [summary, setSummary] = useState(() => localStorage.getItem(`yt_summary_${videoId}`))
+  const [summary, setSummary] = useState(() => localStorage.getItem(`yt_summary_${videoId}`)?.trim() || null)
   const [isLoadingSummary, setIsLoadingSummary] = useState(false)
   const [summaryError, setSummaryError] = useState<string | null>(null)
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null)
   const [isLoadingAudio, setIsLoadingAudio] = useState(false)
   const [audioError, setAudioError] = useState<string | null>(null)
 
-  const buildJsonHeaders = () => {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-    if (geminiApiKey.trim()) {
-      headers['X-Gemini-Api-Key'] = geminiApiKey.trim()
-    }
-    return headers
-  }
-
   useEffect(() => {
     if (!active) setSeekTimestamp(null)
   }, [active])
 
-  // Generate Summary
-  const handleGenerateSummary = async (force = false) => {
-    if (!videoId) return
+  const generateSummary = useCallback(async (force: boolean) => {
+    const signal = requests.current?.signal
+    if (!signal || signal.aborted) return
     setIsLoadingSummary(true)
     setSummaryError(null)
-    if (force) {
+    try {
+      const text = await fetchSummary(videoId, force, buildJsonHeaders(geminiApiKey), signal)
+      if (signal.aborted) return
+      setSummary(text)
       setAudioBlob(null)
       setAudioError(null)
-    }
-
-    try {
-      const res = await fetch(`${BACKEND_URL}/api/video/summary`, {
-        method: 'POST',
-        signal: requests.current?.signal,
-        headers: buildJsonHeaders(),
-        body: JSON.stringify({ video_id: videoId, force }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setSummaryError(data.detail || data.error || 'Failed to generate summary.')
-      } else if (data.summary) {
-        setSummary(data.summary)
-        localStorage.setItem(`yt_summary_${videoId}`, data.summary)
+      try {
+        localStorage.setItem(`yt_summary_${videoId}`, text)
+      } catch {
+        // Keep the summary readable if browser storage is full.
       }
-    } catch (err: any) {
-      setSummaryError(err?.message || 'Network error generating summary.')
+    } catch (error) {
+      if (!signal.aborted) setSummaryError(error instanceof Error ? error.message : 'Could not load the summary.')
     } finally {
-      setIsLoadingSummary(false)
+      if (!signal.aborted) setIsLoadingSummary(false)
     }
-  }
+  }, [videoId, geminiApiKey])
+
+  useEffect(() => {
+    if (!active || readOnly || summary || isLoadingSummary || summaryError) return
+    // Defer until mount settles so Strict Mode doesn't start the same request twice.
+    const timer = window.setTimeout(() => generateSummary(false), 0)
+    return () => window.clearTimeout(timer)
+  }, [active, readOnly, summary, isLoadingSummary, summaryError, generateSummary])
 
   // Fetch TTS Audio
-  const handleFetchAudio = async () => {
+  const handleFetchAudio = useCallback(async () => {
     if (!summary) return
     setIsLoadingAudio(true)
     setAudioError(null)
@@ -98,7 +86,7 @@ export function VideoWorkspace({
       const res = await fetch(`${BACKEND_URL}/api/video/tts`, {
         method: 'POST',
         signal: requests.current?.signal,
-        headers: buildJsonHeaders(),
+        headers: buildJsonHeaders(geminiApiKey),
         body: JSON.stringify({ text: summary, video_id: videoId }),
       })
       if (res.ok) {
@@ -119,15 +107,9 @@ export function VideoWorkspace({
     } finally {
       setIsLoadingAudio(false)
     }
-  }
-
-  const handleSeek = (seconds: number) => {
-    setSeekTimestamp(seconds)
-  }
+  }, [summary, geminiApiKey, videoId])
 
   if (!active) return null
-  const visibleTab = readOnly ? 'chat' : activeTab
-  const availableViews = readOnly ? views.slice(0, 1) : views
 
   return (
     <>
@@ -143,58 +125,29 @@ export function VideoWorkspace({
       </div>
 
       <div className="order-3 min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 bg-cream border-[3px] border-ink shadow-hard rounded-[20px] overflow-hidden flex flex-col h-[clamp(360px,calc(100svh-56.25vw-192px),600px)] lg:h-[clamp(555px,calc(100dvh-150px),800px)]">
-        <div role="tablist" aria-label="Studio views" className="grid grid-flow-col auto-cols-fr border-b-[3px] border-ink gap-1 p-1.5 sm:p-2.5">
-          {availableViews.map(({ id, label, icon: Icon }, index) => (
-            <button
-              key={id}
-              id={`tab-${id}`}
-              role="tab"
-              aria-selected={visibleTab === id}
-              aria-controls="studio-panel"
-              tabIndex={visibleTab === id ? 0 : -1}
-              onClick={() => setActiveTab(id)}
-              onKeyDown={event => {
-                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-                event.preventDefault()
-                const next = event.key === 'Home' ? 0 : event.key === 'End' ? availableViews.length - 1
-                  : (index + (event.key === 'ArrowRight' ? 1 : -1) + availableViews.length) % availableViews.length
-                setActiveTab(views[next].id)
-                document.getElementById(`tab-${views[next].id}`)?.focus()
-              }}
-              className="inline-flex justify-center items-center gap-2 rounded-xl min-h-11 font-extrabold text-sm sm:text-base cursor-pointer hover:bg-sesame aria-selected:bg-ink aria-selected:text-cream"
-            >
-              <Icon size={17} className="hidden sm:block" aria-hidden="true" />
-              {label}
-            </button>
-          ))}
-        </div>
-        <div id="studio-panel" role="tabpanel" aria-labelledby={`tab-${visibleTab}`} className="flex-1 min-h-0">
-          {visibleTab === 'chat' && (
-            <ChatView
-              key={session?.id ?? 'new'}
-              session={session}
-              readOnly={readOnly}
-              onSendMessage={text => chats.send(videoId, text, buildJsonHeaders())}
-              onSeek={handleSeek}
-              onNewChat={() => chats.select(videoId, null)}
-              onAddVideos={onAddVideos}
-            />
-          )}
-
-          {visibleTab === 'summary' && (
+        <ChatView
+          summaryPending={!readOnly && !summary && !summaryError}
+          session={session}
+          readOnly={readOnly}
+          onSendMessage={text => chats.send(videoId, text, buildJsonHeaders(geminiApiKey))}
+          onSeek={setSeekTimestamp}
+          onNewChat={() => chats.select(videoId, null)}
+          onAddVideos={onAddVideos}
+        >
+          {!readOnly && (
             <SummaryView
               summary={summary}
               isLoadingSummary={isLoadingSummary}
               summaryError={summaryError}
-              onGenerateSummary={handleGenerateSummary}
+              onGenerateSummary={generateSummary}
               audioBlob={audioBlob}
               isLoadingAudio={isLoadingAudio}
               audioError={audioError}
               onFetchAudio={handleFetchAudio}
-              onSeek={handleSeek}
+              onSeek={setSeekTimestamp}
             />
           )}
-        </div>
+        </ChatView>
       </div>
     </>
   )

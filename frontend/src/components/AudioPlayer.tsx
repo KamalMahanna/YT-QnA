@@ -86,6 +86,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       <StickerButton
         variant="sesame"
         size="sm"
+        aria-label={isLoading ? 'Preparing audio…' : 'Listen to summary'}
         disabled={isLoading}
         onClick={() => {
           playWhenReady.current = true
@@ -93,7 +94,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         }}
       >
         <Headphones size={17} aria-hidden="true" />
-        {isLoading ? 'Preparing audio…' : 'Listen to summary'}
+        {isLoading ? 'Preparing…' : 'Listen'}
       </StickerButton>
     )
   }

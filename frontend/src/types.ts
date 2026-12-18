@@ -21,5 +21,3 @@ export interface VideoStatus {
   chunk_count?: number
   cached?: boolean
 }
-
-export type StudioTab = 'chat' | 'summary'

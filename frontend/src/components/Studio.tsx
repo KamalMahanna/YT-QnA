@@ -9,13 +9,10 @@ import { RecentVideos, VideoList } from './VideoList'
 import { VideoWorkspace } from './VideoWorkspace'
 import type { Navigate } from '../navigation'
 import type { useVideoQueue } from '../useVideoQueue'
-import type { StudioTab } from '../types'
 
 interface StudioProps {
   chats: ReturnType<typeof useChatHistory>
   openHistory: () => void
-  activeTab: StudioTab
-  setActiveTab: (tab: StudioTab) => void
   input: VideoInputProps
   queue: ReturnType<typeof useVideoQueue>
   connected: boolean
@@ -60,7 +57,7 @@ function SettingsForm({ apiKey, save, connected }: {
 }
 
 export default function Studio({
-  input, queue, connected, navigate, chats, openHistory, activeTab, setActiveTab,
+  input, queue, connected, navigate, chats, openHistory,
 }: StudioProps) {
   const [dialog, setDialog] = useState<'settings' | 'add' | null>(
     queue.jobs.length && input.error ? 'add' : null
@@ -122,8 +119,6 @@ export default function Studio({
                 chats={chats}
                 active={queue.active?.id === job.id}
                 onTitle={title => queue.setTitle(job.id, title)}
-                activeTab={activeTab}
-                setActiveTab={setActiveTab}
                 geminiApiKey={geminiApiKey}
                 onAddVideos={links => {
                   if (!links || !input.onSubmit(links, false)) setDialog('add')

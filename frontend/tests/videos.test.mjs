@@ -1,11 +1,42 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { enqueue, parseVideos, processVideo, videoRequest } from '../src/videos.ts'
+import { enqueue, fetchSummary, parseVideos, processVideo, videoRequest } from '../src/videos.ts'
 
 const first = 'zjkBMFhNj_g'
 const second = 'HeQX2HjkcNo'
 const watch = `https://www.youtube.com/watch?v=${first}`
 const short = `https://youtu.be/${second}`
+
+test('summary requests use the video cache unless explicitly regenerated', async t => {
+  const { signal } = new AbortController()
+  const headers = { 'X-Gemini-Api-Key': 'test' }
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/video/summary')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.signal, signal)
+    assert.equal(options.headers, headers)
+    const body = JSON.parse(options.body)
+    calls.push(body)
+    return Response.json({ video_id: first, summary: body.force ? 'New' : 'Cached' })
+  })
+  assert.equal(await fetchSummary(first, false, headers, signal), 'Cached')
+  assert.equal(await fetchSummary(first, true, headers, signal), 'New')
+  assert.deepEqual(calls, [{ video_id: first, force: false }, { video_id: first, force: true }])
+})
+
+test('failed, empty and mismatched summaries cannot be saved as valid results', async t => {
+  const responses = [
+    Response.json({ detail: 'Unavailable' }, { status: 503 }),
+    Response.json({ summary: '   ' }),
+    Response.json({ video_id: second, summary: 'Unrelated' }),
+  ]
+  t.mock.method(globalThis, 'fetch', async () => responses.shift())
+  const load = () => fetchSummary(first, false, {}, new AbortController().signal)
+  await assert.rejects(load, /Unavailable/)
+  await assert.rejects(load, /Could not load the summary/)
+  await assert.rejects(load, /Unexpected video ID/)
+})
 
 test('different links to the same video produce one job in input order', () => {
   const input = `${watch}&t=9, ${short}?si=abc

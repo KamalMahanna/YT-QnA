@@ -1,11 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { SquarePen, MessageCircleQuestion, ArrowUp } from 'lucide-react'
+import { SquarePen, ArrowUp } from 'lucide-react'
 import { videoRequest } from '../videos'
 import type { ChatSession } from '../chatHistory'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { StickerLabel } from './StickerPrimitives'
 
 interface ChatViewProps {
+  children: React.ReactNode
+  summaryPending: boolean
   session?: ChatSession
   readOnly: boolean
   onAddVideos: (links?: string) => void
@@ -15,6 +17,8 @@ interface ChatViewProps {
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
+  children,
+  summaryPending,
   session,
   readOnly,
   onAddVideos,
@@ -30,9 +34,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const messagesRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    setInput('')
+  }, [session?.id])
+
+  useEffect(() => {
+    // A late summary can push an already visible answer below the viewport.
     const container = messagesRef.current
-    if (container && messages.length) container.scrollTop = container.scrollHeight
-  }, [messages, streamingTokens])
+    if (container) container.scrollTop = session?.messages.length ? container.scrollHeight : 0
+  }, [session?.messages, streamingTokens, summaryPending])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -45,7 +54,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }
 
   return (
-    <div className="h-full flex flex-col">
+    <section aria-label="Video chat" className="h-full flex flex-col">
       {readOnly ? (
         <p role="status" className="px-4 pt-3 text-sm">You can continue this chat when the video is ready.</p>
       ) : session && (
@@ -60,25 +69,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       )}
       <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 wrap-anywhere">
-        {!readOnly && messages.length === 0 && !isStreaming && (
-          <div className="min-h-full flex flex-col items-center justify-center text-center gap-3 sm:gap-4">
-            <MessageCircleQuestion className="fill-sesame -rotate-6 size-9 sm:size-12" size={48} aria-hidden="true" />
-            <p className="font-display text-[clamp(22px,2.3vw,32px)] leading-tight text-balance">
-              What would you like to know?
-            </p>
-            <div className="flex flex-col items-center gap-2">
-              {['What are the key ideas?', 'What examples are used?'].map(suggestion => (
-                <button
-                  key={suggestion}
-                  onClick={() => onSendMessage(suggestion)}
-                  className="cursor-pointer rounded-xl border-2 border-ink px-3 py-2 text-sm sm:text-base font-semibold hover:bg-sesame"
-                >
-                  {suggestion}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        {children}
 
         {messages.map((msg) => (
           <div
@@ -170,6 +161,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </button>
         </div>
       </form>
-    </div>
+    </section>
   )
 }

@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { MotionConfig } from 'motion/react'
 import { ChatHistory } from './components/ChatHistory'
 import { useChatHistory } from './useChatHistory'
-import type { StudioTab } from './types'
 import { Navbar } from './components/Navbar'
 import { HeroSection } from './components/HeroSection'
 import { StorylineSection } from './components/StorylineSection'
@@ -17,7 +16,6 @@ export function App() {
   const queue = useVideoQueue()
   const chats = useChatHistory()
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [activeTab, setActiveTab] = useState<StudioTab>('chat')
   const openHistory = () => setHistoryOpen(true)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
@@ -61,7 +59,6 @@ export function App() {
       } else {
         queue.startAnalysis(ids, force)
         chats.startNew(ids)
-        setActiveTab('chat')
         navigate('/studio')
       }
       return !invalid.length
@@ -77,8 +74,6 @@ export function App() {
               input={input}
               chats={chats}
               openHistory={openHistory}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
               queue={queue}
               connected={connected}
               navigate={navigate}
@@ -106,7 +101,6 @@ export function App() {
               chats.select(session.videoId, session.id)
               queue.restoreVideo(session.videoId)
               setHistoryOpen(false)
-              setActiveTab('chat')
               if (!inStudio) navigate('/studio')
             }}
           />

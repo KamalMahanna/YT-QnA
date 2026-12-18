@@ -116,3 +116,20 @@ export const samples = [
 export function videoTitle(id: string) {
   return localStorage.getItem(`yt_title_${id}`) || samples.find(sample => sample.id === id)?.title
 }
+
+export async function fetchSummary(
+  videoId: string, force: boolean, headers: Record<string, string>, signal: AbortSignal,
+): Promise<string> {
+  const response = await fetch(`${BACKEND_URL}/api/video/summary`, {
+    method: 'POST',
+    signal,
+    headers,
+    body: JSON.stringify({ video_id: videoId, force }),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok || typeof data?.summary !== 'string' || !data.summary.trim()) {
+    throw new Error(data?.detail || data?.error || 'Could not load the summary.')
+  }
+  if (data.video_id && data.video_id !== videoId) throw new Error('Unexpected video ID.')
+  return data.summary.trim()
+}

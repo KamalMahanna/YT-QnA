@@ -4,7 +4,7 @@ const steps = [
   {
     icon: ListVideo,
     title: 'Add your videos',
-    description: 'Paste one link or a whole list. In Studio, select a video to open its own chat and transcript.',
+    description: 'Paste one link or a whole list. Each video has its own chats, saved in this browser under History.',
     color: 'bg-sesame -rotate-6',
   },
   {

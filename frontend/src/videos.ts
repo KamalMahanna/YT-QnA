@@ -59,7 +59,11 @@ export function enqueue(jobs: VideoJob[], ids: string[], force: boolean) {
 async function readStatus(response: Response, id: string): Promise<VideoStatus> {
   const data = await response.json().catch(() => null)
   if (!response.ok || !data || data.status === 'failed') {
-    throw new Error(data?.detail || data?.error || `Video request failed (${response.status}).`)
+    const detail = data?.detail || data?.error || `Video request failed (${response.status}).`
+    if (/detected as a bot|confirm you['’]re not a bot/i.test(detail)) {
+      throw new Error('YouTube blocked access to this video. Try again later or use a different link.')
+    }
+    throw new Error(detail)
   }
   if (data.video_id && data.video_id !== id) throw new Error('Unexpected video ID.')
   if (data.status !== 'processing' && data.status !== 'ready') {
@@ -108,3 +112,7 @@ export const samples = [
   { id: 'HeQX2HjkcNo', title: 'Veritasium · Math Paradox' },
   { id: 'MnrJzXM7U6o', title: 'Jobs · iPhone Keynote 2007' },
 ]
+
+export function videoTitle(id: string) {
+  return localStorage.getItem(`yt_title_${id}`) || samples.find(sample => sample.id === id)?.title
+}

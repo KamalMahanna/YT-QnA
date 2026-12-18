@@ -65,3 +65,13 @@ test('one failed video leaves the other result intact', async t => {
   assert.equal(ok.value.id, first)
   assert.equal(failed.reason.message, 'Captions unavailable')
 })
+
+test('blocked imports show a user-facing error instead of downloader instructions', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    status: 'failed',
+    error: `${first} This request was detected as a bot. Use use_po_token=True or switch to WEB client.`,
+  }, { status: 500 }))
+  await assert.rejects(processVideo({ id: first }, new AbortController().signal), {
+    message: 'YouTube blocked access to this video. Try again later or use a different link.',
+  })
+})

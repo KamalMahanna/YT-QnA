@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Eye, EyeOff, X } from 'lucide-react'
+import { useState } from 'react'
+import { StudioDialog } from './StudioDialog'
+import type { useChatHistory } from '../useChatHistory'
+import { Eye, EyeOff } from 'lucide-react'
 import { Navbar } from './Navbar'
 import { StickerButton } from './StickerPrimitives'
 import { VideoInput, type VideoInputProps } from './VideoInput'
@@ -10,41 +12,14 @@ import type { useVideoQueue } from '../useVideoQueue'
 import type { StudioTab } from '../types'
 
 interface StudioProps {
+  chats: ReturnType<typeof useChatHistory>
+  openHistory: () => void
+  activeTab: StudioTab
+  setActiveTab: (tab: StudioTab) => void
   input: VideoInputProps
   queue: ReturnType<typeof useVideoQueue>
   connected: boolean
   navigate: Navigate
-}
-
-function StudioDialog({ title, onClose, children }: {
-  title: string
-  onClose: () => void
-  children: ReactNode
-}) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    dialog.querySelector<HTMLElement>('textarea, input')?.focus()
-    return () => dialog.close()
-  }, [])
-
-  return (
-    <dialog
-      ref={ref}
-      aria-labelledby="dialog-title"
-      onCancel={onClose}
-      className="m-auto p-5 sm:p-8 max-h-[90dvh] w-[min(94vw,680px)] bg-cream text-ink border-[3px] border-ink rounded-[24px] shadow-hard backdrop:bg-ink/60"
-    >
-      <div className="flex items-center justify-between gap-2 mb-6">
-        <h2 id="dialog-title" className="font-display text-3xl">{title}</h2>
-        <button onClick={onClose} aria-label="Close" className="p-2 rounded-lg hover:bg-sesame cursor-pointer">
-          <X size={22} />
-        </button>
-      </div>
-      {children}
-    </dialog>
-  )
 }
 
 function SettingsForm({ apiKey, save, connected }: {
@@ -84,8 +59,9 @@ function SettingsForm({ apiKey, save, connected }: {
   )
 }
 
-export default function Studio({ input, queue, connected, navigate }: StudioProps) {
-  const [activeTab, setActiveTab] = useState<StudioTab>('chat')
+export default function Studio({
+  input, queue, connected, navigate, chats, openHistory, activeTab, setActiveTab,
+}: StudioProps) {
   const [dialog, setDialog] = useState<'settings' | 'add' | null>(
     queue.jobs.length && input.error ? 'add' : null
   )
@@ -122,8 +98,9 @@ export default function Studio({ input, queue, connected, navigate }: StudioProp
 
   return (
     <>
-      <Navbar navigate={navigate} openSettings={() => setDialog('settings')} />
+      <Navbar navigate={navigate} openHistory={openHistory} openSettings={() => setDialog('settings')} />
       <main id="studio-workspace" className="max-w-[1280px] mx-auto px-4 sm:px-8 pt-3 sm:pt-6 pb-10">
+        {chats.storageError && <p role="alert" className="mb-3 font-bold text-base">{chats.storageError}</p>}
         {!queue.jobs.length ? (
           <div className="mx-auto max-w-[720px] pt-[10vh]">
             <h2 className="font-display text-center text-[clamp(36px,5vw,60px)] tracking-tight leading-none mb-9">
@@ -137,10 +114,12 @@ export default function Studio({ input, queue, connected, navigate }: StudioProp
           <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.06fr)] lg:grid-rows-[auto_1fr] lg:gap-x-7 lg:gap-y-5">
             {list}
             {/* Background answers stay with their video. Only the active player is mounted. */}
-            {queue.jobs.filter(job => job.status === 'ready').map(job => (
+            {queue.jobs.filter(job => job.status === 'ready' || job.id === queue.active?.id).map(job => (
               <VideoWorkspace
-                key={job.id}
+                key={`${job.id}-${job.status === 'ready'}`}
+                readOnly={job.status !== 'ready'}
                 videoId={job.id}
+                chats={chats}
                 active={queue.active?.id === job.id}
                 onTitle={title => queue.setTitle(job.id, title)}
                 activeTab={activeTab}

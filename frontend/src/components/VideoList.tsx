@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, CircleAlert, Clock, LoaderCircle, Play, Plus, X } from 'lucide-react'
-import { samples, type VideoJob } from '../videos'
+import { videoTitle, type VideoJob } from '../videos'
 import { StickerButton } from './StickerPrimitives'
 
 interface VideoListProps {
@@ -24,10 +24,6 @@ function Thumbnail({ id }: { id: string }) {
       />
     </span>
   )
-}
-
-function videoTitle(id: string) {
-  return localStorage.getItem(`yt_title_${id}`) || samples.find(sample => sample.id === id)?.title
 }
 
 export function RecentVideos({ ids, onSelect }: { ids: string[], onSelect: (id: string) => void }) {

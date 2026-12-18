@@ -1,31 +1,31 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Trash2, MessageCircleQuestion, ArrowUp } from 'lucide-react'
+import { SquarePen, MessageCircleQuestion, ArrowUp } from 'lucide-react'
 import { videoRequest } from '../videos'
-import type { ChatMessage } from '../types'
+import type { ChatSession } from '../chatHistory'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { StickerLabel } from './StickerPrimitives'
 
 interface ChatViewProps {
-  messages: ChatMessage[]
+  session?: ChatSession
+  readOnly: boolean
   onAddVideos: (links?: string) => void
   onSendMessage: (text: string) => void
-  isStreaming: boolean
-  streamingTokens: string
-  streamingStatus?: string | null
   onSeek: (seconds: number) => void
-  onClearHistory: () => void
+  onNewChat: () => void
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
-  messages,
+  session,
+  readOnly,
   onAddVideos,
   onSendMessage,
-  isStreaming,
-  streamingTokens,
-  streamingStatus = null,
   onSeek,
-  onClearHistory,
+  onNewChat,
 }) => {
+  const messages = session?.messages ?? []
+  const isStreaming = session?.streaming ?? false
+  const streamingTokens = session?.tokens
+  const streamingStatus = session?.status
   const [input, setInput] = useState('')
   const messagesRef = useRef<HTMLDivElement>(null)
 
@@ -46,17 +46,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   return (
     <div className="h-full flex flex-col">
-      {messages.length > 0 && (
-        <button
-          className="self-end flex items-center gap-1.5 text-sm font-bold mx-4 mt-3 hover:underline cursor-pointer disabled:opacity-50"
-          onClick={onClearHistory}
-          disabled={isStreaming}
-        >
-          <Trash2 size={14} aria-hidden="true" /> Clear chat
-        </button>
+      {readOnly ? (
+        <p role="status" className="px-4 pt-3 text-sm">You can continue this chat when the video is ready.</p>
+      ) : session && (
+        <div className="flex justify-end px-4 pt-3 text-sm">
+          <button
+            className="flex shrink-0 items-center gap-1.5 font-extrabold hover:underline cursor-pointer py-1"
+            onClick={onNewChat}
+            title="Start a new chat and keep this one in History"
+          >
+            <SquarePen size={16} aria-hidden="true" /> New chat
+          </button>
+        </div>
       )}
       <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 wrap-anywhere">
-        {messages.length === 0 && !isStreaming && (
+        {!readOnly && messages.length === 0 && !isStreaming && (
           <div className="min-h-full flex flex-col items-center justify-center text-center gap-3 sm:gap-4">
             <MessageCircleQuestion className="fill-sesame -rotate-6 size-9 sm:size-12" size={48} aria-hidden="true" />
             <p className="font-display text-[clamp(22px,2.3vw,32px)] leading-tight text-balance">
@@ -134,7 +138,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       </div>
 
       {/* Bottom Attached Input Bar */}
-      <form onSubmit={handleSubmit} className="p-3 sm:p-4 pt-1">
+      <form hidden={readOnly} onSubmit={handleSubmit} className="p-3 sm:p-4 pt-1">
         <div className="flex items-center p-1 bg-cream border-[3px] border-ink rounded-[14px] shadow-[4px_4px_0_#2B1608]">
           <label htmlFor="chat-query-input" className="sr-only">
             Ask a question about this video

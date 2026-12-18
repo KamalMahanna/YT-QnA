@@ -15,10 +15,12 @@ export function useVideoQueue() {
     storedIds(sessionStorage, 'yt_studio_videos').map(id => ({ id, status: 'ready' }))
   )
   const [selected, setSelected] = useState<string | null>(() => sessionStorage.getItem('yt_studio_active'))
+  const [historyVideo, setHistoryVideo] = useState<string | null>(null)
   const [recentVideos, setRecentVideos] = useState(() => storedIds(localStorage, 'yt_recent_videos'))
   const running = useRef(new Map<string, AbortController>())
 
-  const active = jobs.find(job => job.id === selected && job.status === 'ready')
+  // Keep the requested chat visible even if re-indexing is still running or failed.
+  const active = jobs.find(job => job.id === selected && (job.status === 'ready' || job.id === historyVideo))
     ?? jobs.find(job => job.status === 'ready')
 
   useEffect(() => {
@@ -68,6 +70,15 @@ export function useVideoQueue() {
     }
   }, [jobs])
 
+  function startAnalysis(ids: string[], force: boolean) {
+    // Home starts a separate batch. Discard late results from the previous one.
+    for (const controller of running.current.values()) controller.abort()
+    running.current.clear()
+    setHistoryVideo(null)
+    setSelected(null)
+    setJobs(enqueue([], ids, force))
+  }
+
   function addVideos(ids: string[], force = false, selectFirst = false) {
     setJobs(prev => enqueue(prev, ids, force))
     if (active && (selectFirst || ids.every(id => jobs.some(job => job.id === id && job.status === 'ready')))) {
@@ -76,10 +87,20 @@ export function useVideoQueue() {
   }
 
   function removeVideo(id: string) {
+    if (historyVideo === id) setHistoryVideo(null)
     running.current.get(id)?.abort()
     running.current.delete(id)
     setJobs(prev => prev.filter(job => job.id !== id))
     if (id === selected) setSelected(jobs.find(job => job.id !== id && job.status === 'ready')?.id ?? null)
+  }
+
+  function restoreVideo(id: string) {
+    // A saved chat can be read immediately, just like a video restored on reload.
+    setJobs(prev => prev.some(job => job.id === id)
+      ? prev
+      : [...prev, { id, status: 'ready' }])
+    setSelected(id)
+    setHistoryVideo(id)
   }
 
   function setTitle(id: string, title: string) {
@@ -87,5 +108,5 @@ export function useVideoQueue() {
     setJobs(prev => prev.map(job => job.id === id ? { ...job, title } : job))
   }
 
-  return { jobs, active, recentVideos, addVideos, removeVideo, setTitle, selectVideo: setSelected }
+  return { jobs, active, recentVideos, startAnalysis, addVideos, removeVideo, restoreVideo, setTitle, selectVideo: setSelected }
 }

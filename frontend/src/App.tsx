@@ -1,5 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { MotionConfig } from 'motion/react'
+import { ChatHistory } from './components/ChatHistory'
+import { useChatHistory } from './useChatHistory'
+import type { StudioTab } from './types'
 import { Navbar } from './components/Navbar'
 import { HeroSection } from './components/HeroSection'
 import { StorylineSection } from './components/StorylineSection'
@@ -12,6 +15,10 @@ const Studio = lazy(() => import('./components/Studio'))
 export function App() {
   const { inStudio, navigate } = useNavigation()
   const queue = useVideoQueue()
+  const chats = useChatHistory()
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [activeTab, setActiveTab] = useState<StudioTab>('chat')
+  const openHistory = () => setHistoryOpen(true)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [connected, setConnected] = useState(false)
@@ -48,11 +55,16 @@ export function App() {
         ? 'Check the links in the field. Use YouTube video links or 11-character video IDs.'
         : '')
       setDraft(invalid.join('\n'))
-      if (ids.length) {
-        queue.addVideos(ids, force, !inStudio)
-        if (!inStudio) navigate('/studio')
+      if (!ids.length) return false
+      if (inStudio) {
+        queue.addVideos(ids, force)
+      } else {
+        queue.startAnalysis(ids, force)
+        chats.startNew(ids)
+        setActiveTab('chat')
+        navigate('/studio')
       }
-      return ids.length > 0 && !invalid.length
+      return !invalid.length
     },
   }
 
@@ -63,6 +75,10 @@ export function App() {
           <Suspense fallback={<p role="status" className="p-6">Opening Studio…</p>}>
             <Studio
               input={input}
+              chats={chats}
+              openHistory={openHistory}
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
               queue={queue}
               connected={connected}
               navigate={navigate}
@@ -70,12 +86,30 @@ export function App() {
           </Suspense>
         ) : (
           <>
-            <Navbar navigate={navigate} hasVideos={queue.jobs.length > 0} />
+            <Navbar
+              navigate={navigate}
+              hasVideos={queue.jobs.length > 0}
+              openHistory={chats.sessions.length ? openHistory : undefined}
+            />
             <main>
               <HeroSection input={input} />
               <StorylineSection />
             </main>
           </>
+        )}
+        {historyOpen && (
+          <ChatHistory
+            sessions={chats.sessions}
+            onClose={() => setHistoryOpen(false)}
+            onRemove={chats.remove}
+            onResume={session => {
+              chats.select(session.videoId, session.id)
+              queue.restoreVideo(session.videoId)
+              setHistoryOpen(false)
+              setActiveTab('chat')
+              if (!inStudio) navigate('/studio')
+            }}
+          />
         )}
       </div>
     </MotionConfig>

@@ -22,11 +22,4 @@ export interface VideoStatus {
   cached?: boolean
 }
 
-export interface TimelineBeat {
-  chunk_id: string
-  start: number
-  timestamp: string
-  text: string
-}
-
-export type StudioTab = 'timeline' | 'chat' | 'summary'
+export type StudioTab = 'chat' | 'summary'
